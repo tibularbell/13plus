@@ -1,5 +1,6 @@
 import { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -7,6 +8,7 @@ import {
   Download,
   FileCode2,
   FileSpreadsheet,
+  FileText,
   HardDrive,
   MessageSquare,
   Send,
@@ -20,6 +22,8 @@ import {
   RepRoundSummaryRecord,
 } from '../services/workspaceSync';
 import { downloadCsv } from '../utils/exportHelpers';
+import { computeClaimSla } from '../utils/slaHelpers';
+import AppealDraftModal from './AppealDraftModal';
 import ClaimCommentsThread from './ClaimCommentsThread';
 import RepReconcilePanel, { RepReconcileRow } from './RepReconcilePanel';
 
@@ -43,6 +47,9 @@ interface ClaimTrackerSectionProps {
   onAskChatbot?: (prompt: string) => void;
   requestedTrackerTab?: 'queue' | 'rep' | null;
   onConsumeRequestedTab?: () => void;
+  hcode?: string;
+  facilityLabel?: string;
+  isReadOnlyViewer?: boolean;
 }
 
 const STATUS_META: Record<
@@ -81,13 +88,17 @@ export default function ClaimTrackerSection({
   onAskChatbot,
   requestedTrackerTab,
   onConsumeRequestedTab,
+  hcode = '',
+  facilityLabel = 'หน่วยบริการ',
+  isReadOnlyViewer = false,
 }: ClaimTrackerSectionProps) {
   const [trackerTab, setTrackerTab] = useState<'queue' | 'rep'>('queue');
-  const [filterStatus, setFilterStatus] = useState<'all' | ClaimTrackerStatus>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'sla_urgent' | ClaimTrackerStatus>('all');
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedCommentsId, setExpandedCommentsId] = useState<string | null>(null);
+  const [appealClaim, setAppealClaim] = useState<ClaimAuditRecord | null>(null);
 
   useEffect(() => {
     if (requestedTrackerTab) {
@@ -96,20 +107,39 @@ export default function ClaimTrackerSection({
     }
   }, [requestedTrackerTab, onConsumeRequestedTab]);
 
+  const enrichedClaims = useMemo(() => {
+    return claims.map((c) => ({ claim: c, sla: computeClaimSla(c) }));
+  }, [claims]);
+
   const counts = useMemo(() => {
+    const overdue = enrichedClaims.filter((x) => x.sla.level === 'overdue');
+    const urgent = enrichedClaims.filter((x) => x.sla.level === 'urgent');
+    const atRiskBaht = [...overdue, ...urgent].reduce(
+      (s, x) => s + (Number.isFinite(x.claim.estimatedBaht) ? x.claim.estimatedBaht : 0),
+      0
+    );
     return {
       all: claims.length,
+      sla_urgent: overdue.length + urgent.length,
+      sla_overdue: overdue.length,
+      sla_due_soon: urgent.length,
+      atRiskBaht,
       pending_fix: claims.filter((c) => c.status === 'pending_fix').length,
       ready_to_send: claims.filter((c) => c.status === 'ready_to_send').length,
       submitted_uat: claims.filter((c) => c.status === 'submitted_uat').length,
       resolved: claims.filter((c) => c.status === 'resolved').length,
     };
-  }, [claims]);
+  }, [claims, enrichedClaims]);
 
   const filteredClaims = useMemo(() => {
-    if (filterStatus === 'all') return claims;
-    return claims.filter((c) => c.status === filterStatus);
-  }, [claims, filterStatus]);
+    if (filterStatus === 'all') return enrichedClaims;
+    if (filterStatus === 'sla_urgent') {
+      return enrichedClaims.filter(
+        (x) => x.sla.level === 'overdue' || x.sla.level === 'urgent'
+      );
+    }
+    return enrichedClaims.filter((x) => x.claim.status === filterStatus);
+  }, [enrichedClaims, filterStatus]);
 
   function handleExportCsv() {
     const headers = [
@@ -119,19 +149,21 @@ export default function ClaimTrackerSection({
       'รหัส PP',
       'ICD-10',
       'สถานะติดตาม',
+      'สถานะ SLA',
       'จำนวน Error',
       'ยอดเงิน (บาท)',
       'สรุปผลตรวจ',
       'บันทึกการแก้ไข',
       'ผู้บันทึก/แก้ไขล่าสุด',
     ];
-    const rows = filteredClaims.map((c) => [
+    const rows = filteredClaims.map(({ claim: c, sla }) => [
       c.seq,
       c.cidMasked,
       c.dateServ,
       c.activityCode,
       c.diagCode,
       STATUS_META[c.status].label,
+      sla.label,
       c.errorCount,
       c.estimatedBaht,
       c.summary,
@@ -241,11 +273,36 @@ export default function ClaimTrackerSection({
           />
         ) : (
         <>
+        {/* SLA Summary Banner */}
+        {counts.sla_urgent > 0 && (
+          <div className="mb-4 p-4 rounded-xl border border-amber-300 bg-amber-50/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs sm:text-sm text-amber-950">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+              <div>
+                <strong>เฝ้าระวังเดดไลน์อุทธรณ์ (SLA 30 วัน):</strong> พบเคสเลยกำหนด{' '}
+                <strong className="text-red-700">{counts.sla_overdue}</strong> ใบ และใกล้หมดอายุภายใน 7 วัน{' '}
+                <strong>{counts.sla_due_soon}</strong> ใบ รวมมูลค่าเสี่ยงตกหล่นงบ{' '}
+                <strong className="font-mono text-red-700">
+                  {counts.atRiskBaht.toLocaleString('th-TH')} ฿
+                </strong>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFilterStatus('sla_urgent')}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-700 hover:bg-amber-800 text-white cursor-pointer shrink-0 no-print"
+            >
+              กรองเฉพาะเคสเร่งด่วน ({counts.sla_urgent})
+            </button>
+          </div>
+        )}
+
         {/* Status Filter Tabs */}
         <div className="flex flex-wrap items-center gap-2 mb-5 no-print">
           {(
             [
               { id: 'all', label: `ทั้งหมด (${counts.all})` },
+              { id: 'sla_urgent', label: `SLA เร่งด่วน (${counts.sla_urgent})` },
               { id: 'pending_fix', label: `ค้างแก้ไข (${counts.pending_fix})` },
               { id: 'ready_to_send', label: `พร้อมส่ง (${counts.ready_to_send})` },
               { id: 'submitted_uat', label: `ทดสอบ UAT (${counts.submitted_uat})` },
@@ -259,7 +316,9 @@ export default function ClaimTrackerSection({
               className={`px-3.5 py-2 text-xs font-medium rounded-lg border tabular-nums cursor-pointer transition-colors ${
                 filterStatus === tab.id
                   ? 'bg-[#06444E] text-white border-[#06444E]'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#06444E]/40'
+                  : tab.id === 'sla_urgent' && counts.sla_urgent > 0
+                    ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-[#06444E]/40'
               }`}
             >
               {tab.label}
@@ -279,7 +338,7 @@ export default function ClaimTrackerSection({
           </div>
         ) : (
           <div className="space-y-3">
-            {filteredClaims.map((item) => {
+            {filteredClaims.map(({ claim: item, sla }) => {
               const meta = STATUS_META[item.status];
               const isEditing = editingNoteId === item.id;
               const isBusy = busyId === item.id;
@@ -296,6 +355,14 @@ export default function ClaimTrackerSection({
                       >
                         {meta.label}
                       </span>
+                      {item.status !== 'resolved' && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-md border tabular-nums ${sla.badgeClass}`}
+                        >
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          <span>{sla.label}</span>
+                        </span>
+                      )}
                       <span className="font-mono text-xs font-bold text-slate-900">
                         SEQ: {item.seq}
                       </span>
@@ -405,11 +472,21 @@ export default function ClaimTrackerSection({
 
                     <button
                       type="button"
+                      onClick={() => setAppealClaim(item)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#06444E]/30 bg-[#06444E]/5 hover:bg-[#06444E]/10 text-[#06444E] cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>ร่างอุทธรณ์</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isReadOnlyViewer}
                       onClick={() => {
                         setEditingNoteId(item.id);
                         setNoteDraft(item.resolutionNote);
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-700 cursor-pointer"
                     >
                       <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>หมายเหตุ</span>
@@ -469,6 +546,17 @@ export default function ClaimTrackerSection({
         </>
         )}
       </div>
+
+      <AppealDraftModal
+        claim={appealClaim}
+        hcode={hcode}
+        facilityLabel={facilityLabel}
+        isReadOnlyViewer={isReadOnlyViewer}
+        onClose={() => setAppealClaim(null)}
+        onSaveAppealToClaim={async (clm, appealNote) => {
+          await commitUpdate(clm, clm.status, appealNote);
+        }}
+      />
     </section>
   );
 }

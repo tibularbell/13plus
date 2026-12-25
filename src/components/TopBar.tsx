@@ -1,4 +1,4 @@
-import { AlertTriangle, Bell, BellRing, Coins, Menu, MessageSquare, X } from 'lucide-react';
+import { AlertTriangle, Bell, BellRing, Clock, Coins, Menu, MessageSquare, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { WorkspaceTabId } from './WorkspaceContextBar';
 
@@ -7,6 +7,7 @@ interface TopBarProps {
   onNavigateSection: (sectionId: string, targetTab: WorkspaceTabId) => void;
   overdueRecallCount?: number;
   pendingRejectCount?: number;
+  urgentSlaCount?: number;
   missedOpportunityCount?: number;
   onGoToOpportunityScanner?: () => void;
 }
@@ -26,6 +27,7 @@ export default function TopBar({
   onNavigateSection,
   overdueRecallCount = 0,
   pendingRejectCount = 0,
+  urgentSlaCount = 0,
   missedOpportunityCount = 0,
   onGoToOpportunityScanner,
 }: TopBarProps) {
@@ -33,7 +35,8 @@ export default function TopBar({
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const totalAlerts = overdueRecallCount + pendingRejectCount + missedOpportunityCount;
+  const totalAlerts =
+    overdueRecallCount + pendingRejectCount + urgentSlaCount + missedOpportunityCount;
 
   useEffect(() => {
     if (!alertsOpen) return;
@@ -168,6 +171,39 @@ export default function TopBar({
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         กดเพื่อเปิดคิวงานแก้ Reject และส่งซ้ำ
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAlertsOpen(false);
+                      onNavigateSection('tracker', 'validator');
+                    }}
+                    className="w-full px-4 py-3 text-left hover:bg-slate-50 flex items-start gap-3 cursor-pointer"
+                  >
+                    <Clock
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        urgentSlaCount > 0 ? 'text-amber-600' : 'text-slate-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-900">
+                          เคสใกล้หมดอายุอุทธรณ์ (SLA)
+                        </span>
+                        <span
+                          className={`text-xs font-mono font-bold tabular-nums ${
+                            urgentSlaCount > 0 ? 'text-amber-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {urgentSlaCount}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        เลยกำหนดหรือเหลือ ≤ 7 วัน กดเพื่อร่างหนังสืออุทธรณ์
                       </p>
                     </div>
                   </button>

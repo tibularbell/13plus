@@ -84,6 +84,7 @@ import {
   updateTeamSharedSettings,
 } from './services/workspaceSync';
 import { downloadJson } from './utils/exportHelpers';
+import { computeClaimSla } from './utils/slaHelpers';
 
 const FACILITY_STORAGE_KEY = 'pp13plus_facility_profile_v1';
 const PINNED_STORAGE_KEY = 'pp13plus_pinned_activities_v1';
@@ -732,6 +733,12 @@ export default function App() {
   const currentFacilityProfile =
     FACILITY_PROFILES.find((f) => f.id === facilityProfileId) || FACILITY_PROFILES[0];
   const pendingRejectCount = displayedClaims.filter((c) => c.status === 'pending_fix').length;
+  const urgentSlaCount = useMemo(() => {
+    return displayedClaims.filter((c) => {
+      const level = computeClaimSla(c).level;
+      return level === 'overdue' || level === 'urgent';
+    }).length;
+  }, [displayedClaims]);
   const todayIsoDate = new Date().toISOString().slice(0, 10);
   const openRecalls = displayedRecalls.filter((r) => r.status !== 'completed');
   const recoverableRecallBaht = openRecalls.reduce((s, r) => s + r.estimatedBaht, 0);
@@ -1110,6 +1117,10 @@ export default function App() {
       'id' | 'createdByUid' | 'createdByName' | 'updatedByUid' | 'updatedByName' | 'updatedAtIso'
     > & { id?: string }
   ) {
+    if (isReadOnlyViewer) {
+      setSyncError('บัญชีของคุณมีสิทธิ์ดูอย่างเดียว (Viewer) ในทีมนี้ ไม่สามารถแก้ไขรายการติดตามนัดได้');
+      return;
+    }
     if (user) {
       await savePpRecallCloud(user, activeTeam?.teamId || '', entry);
       return;
@@ -1151,6 +1162,10 @@ export default function App() {
   }
 
   async function handleDeleteRecall(id: string) {
+    if (isReadOnlyViewer) {
+      setSyncError('บัญชีของคุณมีสิทธิ์ดูอย่างเดียว (Viewer) ในทีมนี้ ไม่สามารถลบรายการติดตามนัดได้');
+      return;
+    }
     if (user && !id.startsWith('local_')) {
       await deletePpRecallCloud(user.uid, activeTeam?.teamId || '', id);
       return;
@@ -1469,6 +1484,7 @@ export default function App() {
         onNavigateSection={navigateToSection}
         overdueRecallCount={overdueRecallCount}
         pendingRejectCount={pendingRejectCount}
+        urgentSlaCount={urgentSlaCount}
         missedOpportunityCount={opportunitySummary.totalMissedCount}
         onGoToOpportunityScanner={() => {
           setRequestedValidatorMode('opportunity');
@@ -1583,6 +1599,7 @@ export default function App() {
               onDeleteRecall={handleDeleteRecall}
               onLoadDemoRecalls={handleLoadDemoRecalls}
               onGenerateJsonToValidator={handleLoadJsonToValidator}
+              isReadOnlyViewer={isReadOnlyViewer}
             />
           </>
         )}
@@ -1621,6 +1638,9 @@ export default function App() {
               onAskChatbot={(prompt) => handleOpenChat(prompt)}
               requestedTrackerTab={requestedTrackerTab}
               onConsumeRequestedTab={() => setRequestedTrackerTab(null)}
+              hcode={hcode}
+              facilityLabel={activeTeam?.name || currentFacilityProfile.shortLabel}
+              isReadOnlyViewer={isReadOnlyViewer}
             />
 
             <ErrorLookupSection onAskChatbot={(prompt) => handleOpenChat(prompt)} />

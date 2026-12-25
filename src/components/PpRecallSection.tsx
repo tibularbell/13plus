@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   BellRing,
   CalendarClock,
+  CalendarPlus,
   CheckCircle2,
   Cloud,
   Download,
@@ -11,6 +12,7 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
 import { PP_ACTIVITIES } from '../data/ppGuideData';
@@ -21,6 +23,7 @@ import {
   maskCid,
 } from '../services/workspaceSync';
 import { downloadCsv } from '../utils/exportHelpers';
+import RecallCsvImportModal from './RecallCsvImportModal';
 
 interface PpRecallSectionProps {
   recalls: PpRecallRecord[];
@@ -36,7 +39,17 @@ interface PpRecallSectionProps {
   onDeleteRecall: (id: string) => Promise<void> | void;
   onLoadDemoRecalls: () => Promise<void> | void;
   onGenerateJsonToValidator: (jsonText: string) => void;
+  isReadOnlyViewer?: boolean;
 }
+
+const REBOOK_INTERVAL_DAYS: Record<PpRecallCategory, { days: number; label: string }> = {
+  anc: { days: 28, label: 'รอบฝากครรภ์/หลังคลอด (+28 วัน)' },
+  child: { days: 60, label: 'รอบวัคซีน/DSPM (+60 วัน)' },
+  cancer: { days: 365, label: 'รอบคัดกรองประจำปี (+1 ปี)' },
+  ncd: { days: 90, label: 'รอบติดตาม NCD (+90 วัน)' },
+  fp: { days: 90, label: 'รอบคุมกำเนิด (+90 วัน)' },
+  tb: { days: 180, label: 'รอบติดตาม TB (+180 วัน)' },
+};
 
 const CATEGORY_META: Record<PpRecallCategory, { label: string; badgeClass: string }> = {
   anc: { label: 'ฝากครรภ์ / หลังคลอด', badgeClass: 'bg-pink-50 text-pink-800 border-pink-200' },
@@ -205,10 +218,13 @@ export default function PpRecallSection({
   onDeleteRecall,
   onLoadDemoRecalls,
   onGenerateJsonToValidator,
+  isReadOnlyViewer = false,
 }: PpRecallSectionProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | PpRecallStatus>('all');
   const [catFilter, setCatFilter] = useState<'all' | PpRecallCategory>('all');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showCsvImport, setShowCsvImport] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyDemo, setBusyDemo] = useState(false);
 
@@ -291,7 +307,9 @@ export default function PpRecallSection({
   }
 
   async function handleStatusChange(item: PpRecallRecord, nextStatus: PpRecallStatus) {
+    if (isReadOnlyViewer) return;
     setBusyId(item.id);
+    setActionNotice(null);
     try {
       await onSaveRecall({
         id: item.id,
@@ -305,6 +323,74 @@ export default function PpRecallSection({
         estimatedBaht: item.estimatedBaht,
         note: item.note,
       });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleNoAnswerReschedule(item: PpRecallRecord) {
+    if (isReadOnlyViewer) return;
+    setBusyId(item.id);
+    setActionNotice(null);
+    const nextDue = offsetDaysIso(7);
+    const stamp = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+    const nextNote = `${item.note ? `${item.note} · ` : ''}[${stamp}: ไม่รับสาย เลื่อนนัดโทรซ้ำ ${nextDue}]`;
+    try {
+      await onSaveRecall({
+        id: item.id,
+        patientLabel: item.patientLabel,
+        cidMasked: item.cidMasked,
+        phoneHint: item.phoneHint,
+        category: item.category,
+        activityCode: item.activityCode,
+        dueDate: nextDue,
+        status: 'contacted',
+        estimatedBaht: item.estimatedBaht,
+        note: nextNote.slice(0, 200),
+      });
+      setActionNotice(`บันทึก "${item.patientLabel}" ไม่รับสาย และตั้งนัดโทรซ้ำวันที่ ${nextDue} เรียบร้อยแล้ว`);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleCompleteAndRebook(item: PpRecallRecord) {
+    if (isReadOnlyViewer) return;
+    setBusyId(item.id);
+    setActionNotice(null);
+    const preset = REBOOK_INTERVAL_DAYS[item.category];
+    const nextDue = offsetDaysIso(preset.days);
+    const stamp = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+    try {
+      await onSaveRecall({
+        id: item.id,
+        patientLabel: item.patientLabel,
+        cidMasked: item.cidMasked,
+        phoneHint: item.phoneHint,
+        category: item.category,
+        activityCode: item.activityCode,
+        dueDate: item.dueDate,
+        status: 'completed',
+        estimatedBaht: item.estimatedBaht,
+        note: `${item.note ? `${item.note} · ` : ''}[${stamp}: รับบริการแล้ว & นัดรอบถัดไป ${nextDue}]`.slice(
+          0,
+          200
+        ),
+      });
+      await onSaveRecall({
+        patientLabel: item.patientLabel,
+        cidMasked: item.cidMasked,
+        phoneHint: item.phoneHint,
+        category: item.category,
+        activityCode: item.activityCode,
+        dueDate: nextDue,
+        status: 'upcoming',
+        estimatedBaht: item.estimatedBaht,
+        note: `นัดซ้ำอัตโนมัติ ${preset.label} (ต่อจากรอบ ${item.dueDate})`,
+      });
+      setActionNotice(
+        `ปิดรอบ "${item.patientLabel}" และสร้างนัดรอบถัดไป (${nextDue} · ${preset.label}) อัตโนมัติเรียบร้อยแล้ว`
+      );
     } finally {
       setBusyId(null);
     }
@@ -390,8 +476,18 @@ export default function PpRecallSection({
 
             <button
               type="button"
+              onClick={() => setShowCsvImport(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-[#06444E]/30 bg-white hover:bg-[#06444E]/5 text-[#06444E] cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>นำเข้า CSV จาก HIS</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isReadOnlyViewer}
               onClick={() => setShowAddForm((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#06444E] hover:bg-[#05363E] text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#06444E] hover:bg-[#05363E] disabled:opacity-45 text-white cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>เพิ่มคิวติดตามนัด</span>
@@ -408,6 +504,19 @@ export default function PpRecallSection({
             </button>
           </div>
         </div>
+
+        {actionNotice && (
+          <div className="mb-4 p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-xs text-emerald-900 font-medium flex items-center justify-between gap-2 no-print">
+            <span>{actionNotice}</span>
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              className="text-emerald-700 hover:underline text-[11px] cursor-pointer"
+            >
+              ซ่อน
+            </button>
+          </div>
+        )}
 
         {/* Summary KPI Bar */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
@@ -717,9 +826,9 @@ export default function PpRecallSection({
                         item.effectiveStatus !== 'completed' && (
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={isBusy || isReadOnlyViewer}
                             onClick={() => void handleStatusChange(item, 'contacted')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-45 text-sky-900 cursor-pointer"
                           >
                             <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>โทรนัดแล้ว</span>
@@ -727,21 +836,44 @@ export default function PpRecallSection({
                         )}
 
                       {item.effectiveStatus !== 'completed' && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleStatusChange(item, 'completed')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>มารับบริการแล้ว</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy || isReadOnlyViewer}
+                            onClick={() => void handleNoAnswerReschedule(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:opacity-45 text-amber-900 cursor-pointer"
+                          >
+                            <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>ไม่รับสาย +7 วัน</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy || isReadOnlyViewer}
+                            onClick={() => void handleCompleteAndRebook(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-45 text-emerald-900 cursor-pointer"
+                            title={`ปิดรอบนี้และสร้างนัดถัดไปอัตโนมัติ (${REBOOK_INTERVAL_DAYS[item.category].label})`}
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>รับบริการ &amp; นัดซ้ำ</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy || isReadOnlyViewer}
+                            onClick={() => void handleStatusChange(item, 'completed')}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 text-slate-700 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>ปิดรอบ</span>
+                          </button>
+                        </>
                       )}
                     </div>
 
                     <button
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || isReadOnlyViewer}
                       onClick={() => void onDeleteRecall(item.id)}
                       className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200 cursor-pointer"
                       aria-label={`ลบรายการติดตาม ${item.patientLabel}`}
@@ -755,6 +887,21 @@ export default function PpRecallSection({
           </div>
         )}
       </div>
+
+      <RecallCsvImportModal
+        open={showCsvImport}
+        isReadOnlyViewer={isReadOnlyViewer}
+        onClose={() => setShowCsvImport(false)}
+        onImportBatch={async (items) => {
+          let added = 0;
+          for (const entry of items) {
+            await onSaveRecall(entry);
+            added += 1;
+          }
+          setActionNotice(`นำเข้ารายชื่อกลุ่มเป้าหมายจาก CSV เรียบร้อยแล้ว ${added} ราย`);
+          return added;
+        }}
+      />
     </section>
   );
 }
