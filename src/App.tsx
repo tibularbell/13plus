@@ -45,6 +45,8 @@ import {
   PpRecallRecord,
   RepRoundSummaryRecord,
   SharedTeamSnapshotRecord,
+  TeamMemberRecord,
+  TeamMemberRole,
   TeamWorkspaceInfo,
   WorkspaceBackupPayload,
   addApiTransactionLogCloud,
@@ -63,6 +65,7 @@ import {
   loadTeamWorkspace,
   loadUserSettingsCloud,
   maskCid,
+  removeTeamMemberCloud,
   saveHisCodeMappingCloud,
   savePpRecallCloud,
   saveRepRoundSummaryCloud,
@@ -74,8 +77,10 @@ import {
   subscribeMappingsRealtime,
   subscribeRecallsRealtime,
   subscribeRepRoundsRealtime,
+  subscribeTeamMembersRealtime,
   syncUserProfilePrivate,
   updateClaimAuditCloud,
+  updateTeamMemberRoleCloud,
   updateTeamSharedSettings,
 } from './services/workspaceSync';
 import { downloadJson } from './utils/exportHelpers';
@@ -401,6 +406,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [activeTeam, setActiveTeam] = useState<TeamWorkspaceInfo | null>(null);
   const [teamMemberCount, setTeamMemberCount] = useState(0);
+  const [teamMembers, setTeamMembers] = useState<TeamMemberRecord[]>([]);
   const [cloudClaims, setCloudClaims] = useState<ClaimAuditRecord[]>([]);
   const [cloudMappings, setCloudMappings] = useState<HisCodeMappingRecord[]>([]);
   const [cloudRepRounds, setCloudRepRounds] = useState<RepRoundSummaryRecord[]>([]);
@@ -531,6 +537,7 @@ export default function App() {
       if (!nextUser) {
         setActiveTeam(null);
         setTeamMemberCount(0);
+        setTeamMembers([]);
         setCloudClaims([]);
         setCloudMappings([]);
         setCloudRepRounds([]);
@@ -644,14 +651,37 @@ export default function App() {
         setSyncError(err.message);
       }
     );
+    const unsubMembers = activeTeam?.teamId
+      ? subscribeTeamMembersRealtime(
+          activeTeam.teamId,
+          (members) => {
+            setTeamMembers(members);
+            setTeamMemberCount(members.length);
+          },
+          () => {
+            // Non-fatal if member list cannot be streamed
+          }
+        )
+      : () => {
+          setTeamMembers([]);
+        };
     return () => {
       unsubClaims();
       unsubMappings();
       unsubRepRounds();
       unsubRecalls();
       unsubApiLogs();
+      unsubMembers();
     };
   }, [authReady, user?.uid, activeTeam?.teamId]);
+
+  const currentUserRole: TeamMemberRole | null = useMemo(() => {
+    if (!user || !activeTeam) return null;
+    if (activeTeam.ownerUid === user.uid) return 'owner';
+    const found = teamMembers.find((m) => m.memberUid === user.uid);
+    return found?.role ?? 'editor';
+  }, [user, activeTeam, teamMembers]);
+  const isReadOnlyViewer = Boolean(activeTeam && currentUserRole === 'viewer');
 
   // Debounced sync back to Cloud when settings change
   useEffect(() => {
@@ -668,7 +698,7 @@ export default function App() {
         setSyncError(err instanceof Error ? err.message : 'ซิงก์การตั้งค่าไม่สำเร็จ');
       });
 
-      if (activeTeam?.teamId) {
+      if (activeTeam?.teamId && !isReadOnlyViewer) {
         void updateTeamSharedSettings(
           activeTeam.teamId,
           facilityProfileId,
@@ -680,7 +710,15 @@ export default function App() {
     }, 1200);
 
     return () => clearTimeout(timer);
-  }, [authReady, user?.uid, activeTeam?.teamId, facilityProfileId, hcode, pinnedActivityIds]);
+  }, [
+    authReady,
+    user?.uid,
+    activeTeam?.teamId,
+    facilityProfileId,
+    hcode,
+    pinnedActivityIds,
+    isReadOnlyViewer,
+  ]);
 
   const displayedClaims = user ? cloudClaims : localClaims;
   const displayedMappings = user && cloudMappings.length > 0 ? cloudMappings : localMappings;
@@ -700,8 +738,9 @@ export default function App() {
   const overdueRecallCount = openRecalls.filter(
     (r) => r.status === 'overdue' || (r.status === 'upcoming' && r.dueDate < todayIsoDate)
   ).length;
+
   const syncScopeLabel = activeTeam
-    ? `ซิงก์ทีม Cloud: ${activeTeam.name}`
+    ? `ซิงก์ทีม Cloud: ${activeTeam.name}${isReadOnlyViewer ? ' (ดูอย่างเดียว)' : ''}`
     : user
       ? `ซิงก์บัญชี Cloud: ${user.displayName || user.email}`
       : 'บันทึกเฉพาะเครื่อง (ออฟไลน์)';
@@ -761,6 +800,10 @@ export default function App() {
     errorCount: number,
     warningCount: number
   ) {
+    if (isReadOnlyViewer) {
+      setSyncError('บัญชีของคุณมีสิทธิ์ดูอย่างเดียว (Viewer) ในทีมนี้ ไม่สามารถเพิ่มหรือแก้ไขคิวงานได้');
+      return;
+    }
     const meta = parseClaimMetadata(payloadJson);
     const status: ClaimTrackerStatus = errorCount > 0 ? 'pending_fix' : 'ready_to_send';
 
@@ -812,6 +855,10 @@ export default function App() {
     nextStatus: ClaimTrackerStatus,
     resolutionNote: string
   ) {
+    if (isReadOnlyViewer) {
+      setSyncError('บัญชีของคุณมีสิทธิ์ดูอย่างเดียว (Viewer) ในทีมนี้ ไม่สามารถเปลี่ยนสถานะเคสได้');
+      return;
+    }
     const recheck = claim.payloadPreview
       ? validate13PlusPayload(claim.payloadPreview)
       : { parsedOk: true, issues: [] };
@@ -867,6 +914,10 @@ export default function App() {
   }
 
   async function handleDeleteClaim(id: string) {
+    if (isReadOnlyViewer) {
+      setSyncError('บัญชีของคุณมีสิทธิ์ดูอย่างเดียว (Viewer) ในทีมนี้ ไม่สามารถลบเคสได้');
+      return;
+    }
     if (user) {
       await deleteClaimAuditCloud(user.uid, activeTeam?.teamId || '', id);
       return;
@@ -1243,8 +1294,35 @@ export default function App() {
       });
       setActiveTeam(null);
       setTeamMemberCount(0);
+      setTeamMembers([]);
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'สลับกลับโหมดส่วนตัวไม่สำเร็จ');
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function handleUpdateMemberRole(memberUid: string, nextRole: 'editor' | 'viewer') {
+    if (!activeTeam || currentUserRole !== 'owner') return;
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      await updateTeamMemberRoleCloud(activeTeam.teamId, memberUid, nextRole);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'เปลี่ยนสิทธิ์สมาชิกไม่สำเร็จ');
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function handleRemoveMember(memberUid: string) {
+    if (!activeTeam || currentUserRole !== 'owner') return;
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      await removeTeamMemberCloud(activeTeam.teamId, memberUid);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'นำสมาชิกออกจากทีมไม่สำเร็จ');
     } finally {
       setSyncBusy(false);
     }
@@ -1386,7 +1464,17 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFB] text-slate-900 main-app-shell">
-      <TopBar onOpenChat={handleOpenChat} onNavigateSection={navigateToSection} />
+      <TopBar
+        onOpenChat={handleOpenChat}
+        onNavigateSection={navigateToSection}
+        overdueRecallCount={overdueRecallCount}
+        pendingRejectCount={pendingRejectCount}
+        missedOpportunityCount={opportunitySummary.totalMissedCount}
+        onGoToOpportunityScanner={() => {
+          setRequestedValidatorMode('opportunity');
+          navigateToSection('validator', 'validator');
+        }}
+      />
 
       <main className="flex-1">
         <HeroSearch
@@ -1415,6 +1503,23 @@ export default function App() {
           pendingRejectCount={pendingRejectCount}
           onOpenSyncModal={() => setSyncModalOpen(true)}
         />
+
+        {isReadOnlyViewer && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 no-print">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+              <span>
+                โหมดดูอย่างเดียว (Viewer) ในทีม <strong>{activeTeam?.name}</strong> — คุณสามารถตรวจรายงาน แดชบอร์ด และส่งออกไฟล์ได้ แต่ไม่สามารถแก้ไขคิวงานหรือยิง Batch ส่งเคลมจริง
+              </span>
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(true)}
+                className="font-semibold underline underline-offset-2 cursor-pointer"
+              >
+                ดูสิทธิ์สมาชิก
+              </button>
+            </div>
+          </div>
+        )}
 
         {showDashboard && (
           <MonthlyDashboardSection
@@ -1534,6 +1639,9 @@ export default function App() {
             apiLogs={displayedApiLogs}
             onRecordApiLog={handleRecordApiLog}
             onDeleteApiLog={handleDeleteApiLog}
+            batchJsonText={batchJsonText}
+            onChangeBatchJsonText={setBatchJsonText}
+            isReadOnlyViewer={isReadOnlyViewer}
           />
         )}
 
@@ -1754,6 +1862,10 @@ export default function App() {
         onSwitchToPersonal={handleSwitchToPersonal}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
+        teamMembers={teamMembers}
+        currentUserRole={currentUserRole}
+        onUpdateMemberRole={handleUpdateMemberRole}
+        onRemoveMember={handleRemoveMember}
       />
     </div>
   );

@@ -55,6 +55,15 @@ export interface ClaimAuditRecord {
   updatedAtIso: string;
 }
 
+export type TeamMemberRole = 'owner' | 'editor' | 'member' | 'viewer';
+
+export interface TeamMemberRecord {
+  memberUid: string;
+  role: TeamMemberRole;
+  displayName: string;
+  joinedAtIso: string;
+}
+
 export interface TeamWorkspaceInfo {
   teamId: string;
   name: string;
@@ -353,7 +362,7 @@ export async function joinTeamWorkspace(params: {
   try {
     await setDoc(doc(db, 'teams', cleanTeamId, 'members', params.user.uid), {
       memberUid: params.user.uid,
-      role: 'member',
+      role: 'editor',
       displayName: (params.user.displayName || 'สมาชิกทีม').slice(0, 100),
       inviteCodeUsed: cleanInvite,
       joinedAt: serverTimestamp(),
@@ -420,6 +429,92 @@ export async function loadTeamMemberCount(teamId: string): Promise<number> {
     return snap.size;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export function subscribeTeamMembersRealtime(
+  teamId: string,
+  onData: (members: TeamMemberRecord[]) => void,
+  onPermissionError?: (err: Error) => void
+): () => void {
+  const cleanTeamId = sanitizeId(teamId);
+  if (!cleanTeamId) return () => {};
+  const colPath = `teams/${cleanTeamId}/members`;
+  const q = query(collection(db, 'teams', cleanTeamId, 'members'), limit(40));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: TeamMemberRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const rawRole = String(data.role ?? 'editor');
+        const role: TeamMemberRole =
+          rawRole === 'owner' ||
+          rawRole === 'editor' ||
+          rawRole === 'member' ||
+          rawRole === 'viewer'
+            ? rawRole
+            : 'editor';
+        const ts = data.joinedAt;
+        const joinedAtIso =
+          ts instanceof Timestamp ? ts.toDate().toISOString() : new Date().toISOString();
+        return {
+          memberUid: String(data.memberUid ?? d.id),
+          role,
+          displayName: String(data.displayName ?? 'สมาชิกทีม'),
+          joinedAtIso,
+        };
+      });
+      items.sort((a, b) => {
+        const order: Record<TeamMemberRole, number> = {
+          owner: 0,
+          editor: 1,
+          member: 1,
+          viewer: 2,
+        };
+        return order[a.role] - order[b.role];
+      });
+      onData(items);
+    },
+    (error) => {
+      if (onPermissionError) {
+        try {
+          handleFirestoreError(error, OperationType.LIST, colPath);
+        } catch (wrapped) {
+          onPermissionError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      } else {
+        handleFirestoreError(error, OperationType.LIST, colPath);
+      }
+    }
+  );
+}
+
+export async function updateTeamMemberRoleCloud(
+  teamId: string,
+  memberUid: string,
+  nextRole: 'editor' | 'viewer'
+): Promise<void> {
+  const cleanTeamId = sanitizeId(teamId);
+  const cleanMemberUid = sanitizeId(memberUid);
+  const path = `teams/${cleanTeamId}/members/${cleanMemberUid}`;
+  try {
+    await updateDoc(doc(db, 'teams', cleanTeamId, 'members', cleanMemberUid), {
+      role: nextRole,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeTeamMemberCloud(teamId: string, memberUid: string): Promise<void> {
+  const cleanTeamId = sanitizeId(teamId);
+  const cleanMemberUid = sanitizeId(memberUid);
+  const path = `teams/${cleanTeamId}/members/${cleanMemberUid}`;
+  try {
+    await deleteDoc(doc(db, 'teams', cleanTeamId, 'members', cleanMemberUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   BarChart3,
   BellRing,
+  Building2,
   Check,
   CheckCircle2,
   ClipboardList,
@@ -18,6 +19,7 @@ import {
   Target,
   Trash2,
   TrendingUp,
+  Users,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -296,6 +298,112 @@ export default function MonthlyDashboardSection({
       .sort((a, b) => b.count - a.count)
       .slice(0, 6);
   }, [filteredRounds]);
+
+  const clinicAnalytics = useMemo(() => {
+    const labelMap: Record<string, string> = {
+      anc: 'ANC / แม่และเด็ก',
+      child: 'เด็ก / วัคซีน / พัฒนาการ',
+      cancer: 'คัดกรองมะเร็ง (HPV/FIT/เต้านม)',
+      ncd: 'NCD / ผู้สูงอายุ / ADL',
+      fp: 'คุมกำเนิด / TB / คัดกรองเฉพาะ',
+      other: 'กิจกรรม PP อื่นๆ',
+    };
+
+    const resolveGroup = (activityCode: string): string => {
+      const code = activityCode.trim();
+      if (/^3001[1-6]|^1400|^Z34/i.test(code)) return 'anc';
+      if (/^3000|^3001[7-9]|^EPI|^Z001/i.test(code)) return 'child';
+      if (/^3002|^3003|^HPV|^FIT|^Z12/i.test(code)) return 'cancer';
+      if (/^3005|^3004|^DM|^HT|^ADL/i.test(code)) return 'ncd';
+      if (/^3007|^3006|^TB|^FP/i.test(code)) return 'fp';
+      return 'other';
+    };
+
+    const map = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        totalClaims: number;
+        resolvedClaims: number;
+        pendingClaims: number;
+        estimatedBaht: number;
+        recallTotal: number;
+        recallOverdue: number;
+      }
+    >();
+
+    for (const c of filteredClaims) {
+      const key = resolveGroup(c.activityCode);
+      const cur = map.get(key) ?? {
+        key,
+        label: labelMap[key] || labelMap.other,
+        totalClaims: 0,
+        resolvedClaims: 0,
+        pendingClaims: 0,
+        estimatedBaht: 0,
+        recallTotal: 0,
+        recallOverdue: 0,
+      };
+      cur.totalClaims += 1;
+      if (c.status === 'resolved' || c.status === 'ready_to_send') cur.resolvedClaims += 1;
+      if (c.status === 'pending_fix') cur.pendingClaims += 1;
+      cur.estimatedBaht += Number.isFinite(c.estimatedBaht) ? c.estimatedBaht : 0;
+      map.set(key, cur);
+    }
+
+    for (const r of recalls) {
+      const key = r.category === 'tb' ? 'fp' : r.category;
+      const cur = map.get(key) ?? {
+        key,
+        label: labelMap[key] || labelMap.other,
+        totalClaims: 0,
+        resolvedClaims: 0,
+        pendingClaims: 0,
+        estimatedBaht: 0,
+        recallTotal: 0,
+        recallOverdue: 0,
+      };
+      cur.recallTotal += 1;
+      if (r.status === 'overdue') cur.recallOverdue += 1;
+      map.set(key, cur);
+    }
+
+    return Array.from(map.values()).sort(
+      (a, b) => b.totalClaims + b.recallTotal - (a.totalClaims + a.recallTotal)
+    );
+  }, [filteredClaims, recalls]);
+
+  const staffAnalytics = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        name: string;
+        total: number;
+        pending: number;
+        resolved: number;
+        estimatedBaht: number;
+      }
+    >();
+
+    for (const c of filteredClaims) {
+      const name = (c.resolvedByName || c.createdByName || 'ไม่ระบุชื่อ').trim();
+      const cur = map.get(name) ?? {
+        name,
+        total: 0,
+        pending: 0,
+        resolved: 0,
+        estimatedBaht: 0,
+      };
+      cur.total += 1;
+      if (c.status === 'pending_fix') cur.pending += 1;
+      if (c.status === 'resolved' || c.status === 'ready_to_send') cur.resolved += 1;
+      cur.estimatedBaht += Number.isFinite(c.estimatedBaht) ? c.estimatedBaht : 0;
+      map.set(name, cur);
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.resolved - a.resolved || b.total - a.total);
+  }, [filteredClaims]);
 
   function handleExportDashboardCsv() {
     const headers = [
@@ -709,6 +817,126 @@ export default function MonthlyDashboardSection({
             />
           </div>
         </div>
+
+        {/* Clinic PP Group & Staff Performance Analytics */}
+        {(clinicAnalytics.length > 0 || staffAnalytics.length > 0) && (
+          <div className="mb-8 grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 border border-slate-200 rounded-xl bg-white p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-[#06444E]" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    แยกผลงานตามคลินิก / กลุ่มบริการ PP
+                  </h3>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  รวมคิวตรวจแก้ &amp; นัดติดตามกลุ่มเป้าหมาย
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {clinicAnalytics.map((grp) => {
+                  const pct =
+                    grp.totalClaims > 0
+                      ? Math.round((grp.resolvedClaims / grp.totalClaims) * 100)
+                      : 0;
+                  return (
+                    <div key={grp.key} className="space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-slate-800">{grp.label}</span>
+                        <div className="flex flex-wrap items-center gap-2.5 tabular-nums text-slate-600">
+                          {grp.totalClaims > 0 && (
+                            <span>
+                              คิว {grp.totalClaims} ใบ (ปิด/พร้อมส่ง {grp.resolvedClaims} ·{' '}
+                              <strong className="text-[#06444E]">{pct}%</strong>)
+                            </span>
+                          )}
+                          {grp.estimatedBaht > 0 && (
+                            <span className="font-mono font-semibold text-emerald-700">
+                              ~{grp.estimatedBaht.toLocaleString('th-TH')} ฿
+                            </span>
+                          )}
+                          {grp.recallTotal > 0 && (
+                            <span
+                              className={
+                                grp.recallOverdue > 0
+                                  ? 'text-amber-700 font-medium'
+                                  : 'text-slate-500'
+                              }
+                            >
+                              นัด {grp.recallTotal}
+                              {grp.recallOverdue > 0 ? ` (เลยกำหนด ${grp.recallOverdue})` : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#06444E] transition-all"
+                          style={{
+                            width: `${
+                              grp.totalClaims > 0
+                                ? Math.max(6, pct)
+                                : grp.recallOverdue > 0
+                                  ? 25
+                                  : 60
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 border border-slate-200 rounded-xl bg-white p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[#06444E]" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    ผลงานทีมเจ้าหน้าที่ (ตามผู้บันทึก/ปิดเคส)
+                  </h3>
+                </div>
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  {staffAnalytics.length} คน
+                </span>
+              </div>
+
+              {staffAnalytics.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  ยังไม่มีรายการในคิวงาน Reject สำหรับสรุปรายเจ้าหน้าที่
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {staffAnalytics.slice(0, 6).map((st) => {
+                    const rate = st.total > 0 ? Math.round((st.resolved / st.total) * 100) : 0;
+                    return (
+                      <div key={st.name} className="py-2.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 truncate">
+                            {st.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                            ค้างแก้ {st.pending} · ปิด/พร้อมส่ง {st.resolved} จาก {st.total} ใบ
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-mono font-bold text-[#06444E] tabular-nums">
+                            {rate}%
+                          </div>
+                          <div className="text-[11px] font-mono text-emerald-700 tabular-nums">
+                            {st.estimatedBaht.toLocaleString('th-TH')} ฿
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {repRounds.length === 0 ? (
           <div className="border border-slate-200 rounded-xl bg-[#F8FAFB] p-8 sm:p-10 text-center space-y-3">

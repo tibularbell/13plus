@@ -27,6 +27,9 @@ interface SchemaReferenceProps {
     entry: Omit<ApiTransactionLogRecord, 'id' | 'actorUid' | 'actorName' | 'createdAtIso'>
   ) => Promise<void> | void;
   onDeleteApiLog?: (id: string) => Promise<void> | void;
+  batchJsonText?: string;
+  onChangeBatchJsonText?: (next: string) => void;
+  isReadOnlyViewer?: boolean;
 }
 
 export default function SchemaReference({
@@ -40,6 +43,9 @@ export default function SchemaReference({
   apiLogs,
   onRecordApiLog,
   onDeleteApiLog,
+  batchJsonText,
+  onChangeBatchJsonText,
+  isReadOnlyViewer,
 }: SchemaReferenceProps) {
   const [activeTab, setActiveTab] = useState<'schema' | 'mapping43' | 'devkit'>('schema');
   const [mappingSearch, setMappingSearch] = useState('');
@@ -161,6 +167,9 @@ export default function SchemaReference({
             apiLogs={apiLogs}
             onRecordApiLog={onRecordApiLog}
             onDeleteApiLog={onDeleteApiLog}
+            batchJsonText={batchJsonText}
+            onChangeBatchJsonText={onChangeBatchJsonText}
+            isReadOnlyViewer={isReadOnlyViewer}
           />
         ) : activeTab === 'schema' ? (
           <>

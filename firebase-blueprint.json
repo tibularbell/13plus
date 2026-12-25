@@ -136,8 +136,8 @@
         },
         "role": {
           "type": "string",
-          "description": "Role within the facility team.",
-          "enum": ["owner", "member"]
+          "description": "Role within the facility team (owner, editor/member, or read-only viewer).",
+          "enum": ["owner", "editor", "member", "viewer"]
         },
         "displayName": {
           "type": "string",

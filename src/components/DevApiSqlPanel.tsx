@@ -12,6 +12,7 @@ import {
   Loader2,
   MessageSquare,
   Play,
+  Send,
   ShieldCheck,
   Trash2,
   XCircle,
@@ -20,6 +21,7 @@ import { useMemo, useState } from 'react';
 import { HIS_SQL_TEMPLATES, JSON_VALIDATOR_PRESETS, PP_ACTIVITIES } from '../data/ppGuideData';
 import { ApiTransactionLogRecord } from '../services/workspaceSync';
 import { downloadCsv } from '../utils/exportHelpers';
+import BatchSenderQueuePanel from './BatchSenderQueuePanel';
 import { validate13PlusPayload } from './JsonValidatorSection';
 
 interface DevApiSqlPanelProps {
@@ -38,6 +40,9 @@ interface DevApiSqlPanelProps {
     entry: Omit<ApiTransactionLogRecord, 'id' | 'actorUid' | 'actorName' | 'createdAtIso'>
   ) => Promise<void> | void;
   onDeleteApiLog?: (id: string) => Promise<void> | void;
+  batchJsonText?: string;
+  onChangeBatchJsonText?: (next: string) => void;
+  isReadOnlyViewer?: boolean;
 }
 
 type CodeLang = 'curl' | 'nodejs' | 'php' | 'python';
@@ -95,8 +100,11 @@ export default function DevApiSqlPanel({
   apiLogs,
   onRecordApiLog,
   onDeleteApiLog,
+  batchJsonText,
+  onChangeBatchJsonText,
+  isReadOnlyViewer,
 }: DevApiSqlPanelProps) {
-  const [devTab, setDevTab] = useState<'api' | 'crypto' | 'sql'>('api');
+  const [devTab, setDevTab] = useState<'api' | 'crypto' | 'batchsend' | 'sql'>('api');
   const [lang, setLang] = useState<CodeLang>('nodejs');
   const [envMode, setEnvMode] = useState<'uat' | 'prod'>('uat');
   const [internalHcode, setInternalHcode] = useState('11001');
@@ -614,6 +622,18 @@ print(resp.status_code, resp.json())`;
           >
             <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
             <span>เข้ารหัส RSA-OAEP &amp; จำลองยิง API</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDevTab('batchsend')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer transition-colors ${
+              devTab === 'batchsend'
+                ? 'bg-[#06444E] text-white shadow-sm font-semibold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Send className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>ส่งคิว Batch 13Plus (Retry)</span>
           </button>
           <button
             type="button"
@@ -1168,6 +1188,20 @@ print(resp.status_code, resp.json())`;
             )}
           </div>
         </div>
+      ) : devTab === 'batchsend' ? (
+        <BatchSenderQueuePanel
+          batchJsonText={batchJsonText ?? currentJsonText}
+          onChangeBatchJsonText={onChangeBatchJsonText}
+          envMode={envMode}
+          baseUrl={baseUrl}
+          endpointPath={customEndpointPath}
+          hcode={hcode}
+          bearerToken={bearerToken}
+          sourceIdKey={encryptedSourceKey}
+          isReadOnlyViewer={isReadOnlyViewer}
+          onSaveClaimToTracker={onSaveClaimToTracker}
+          onRecordApiLog={appendApiTransactionLog}
+        />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

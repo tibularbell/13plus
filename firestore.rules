@@ -78,7 +78,7 @@ service cloud.firestore {
       return data.keys().hasAll(['memberUid', 'role', 'displayName', 'inviteCodeUsed', 'joinedAt'])
         && data.keys().hasOnly(['memberUid', 'role', 'displayName', 'inviteCodeUsed', 'joinedAt'])
         && data.memberUid is string && data.memberUid.size() <= 128 && data.memberUid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.role is string && data.role in ['owner', 'member']
+        && data.role is string && data.role in ['owner', 'editor', 'member', 'viewer']
         && data.displayName is string && data.displayName.size() <= 100
         && data.inviteCodeUsed is string && data.inviteCodeUsed.size() >= 6 && data.inviteCodeUsed.size() <= 24 && data.inviteCodeUsed.matches('^[A-Z0-9]{6,24}$')
         && data.joinedAt is timestamp;
@@ -267,6 +267,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'owner';
     }
 
+    function isTeamEditor(teamId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role in ['owner', 'editor', 'member'];
+    }
+
     // 1. User Settings (Owner-Only)
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -445,7 +451,7 @@ service cloud.firestore {
       allow update: if isVerifiedUser()
         && isValidId(teamId)
         && isValidTeamWorkspace(incoming())
-        && isTeamMember(teamId)
+        && isTeamEditor(teamId)
         && incoming().ownerUid == existing().ownerUid
         && incoming().createdAt == existing().createdAt
         && (
@@ -454,7 +460,7 @@ service cloud.firestore {
         );
       allow delete: if isVerifiedUser() && isValidId(teamId) && isTeamOwner(teamId);
 
-      // 5. Team Members Subcollection (Master Gate + Invite Code Verification)
+      // 5. Team Members Subcollection (Master Gate + Invite Code Verification + Owner Role Management)
       match /members/{memberUid} {
         allow get: if isSignedIn() && isValidId(teamId) && isValidId(memberUid) && (memberUid == request.auth.uid || isTeamMember(teamId));
         allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
@@ -469,29 +475,40 @@ service cloud.firestore {
             (incoming().role == 'owner'
               && getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == request.auth.uid
               && incoming().inviteCodeUsed == getAfter(/databases/$(database)/documents/teams/$(teamId)).data.inviteCode)
-            || (incoming().role == 'member'
+            || (incoming().role in ['editor', 'member', 'viewer']
               && exists(/databases/$(database)/documents/teams/$(teamId))
               && incoming().inviteCodeUsed == get(/databases/$(database)/documents/teams/$(teamId)).data.inviteCode)
           );
-        allow update: if false;
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(memberUid)
+          && isTeamOwner(teamId)
+          && memberUid != request.auth.uid
+          && existing().role != 'owner'
+          && isValidTeamMember(incoming())
+          && incoming().role in ['editor', 'member', 'viewer']
+          && incoming().memberUid == existing().memberUid
+          && incoming().inviteCodeUsed == existing().inviteCodeUsed
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role']);
         allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(memberUid) && (memberUid == request.auth.uid || isTeamOwner(teamId));
       }
 
-      // 6. Shared Team Claim Audit & Reject Tracking History (Shared Team Permissions + Last Editor Audit)
+      // 6. Shared Team Claim Audit & Reject Tracking History (Editor/Owner write, Viewer read-only)
       match /claims/{claimId} {
         allow get: if isSignedIn() && isValidId(teamId) && isValidId(claimId) && isTeamMember(teamId);
         allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
         allow create: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(claimId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidClaimAuditItem(incoming())
           && incoming().createdByUid == request.auth.uid
           && incoming().createdAt == request.time;
         allow update: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(claimId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidClaimAuditItem(incoming())
           && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt
@@ -503,7 +520,7 @@ service cloud.firestore {
         allow delete: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(claimId)
-          && isTeamMember(teamId);
+          && isTeamEditor(teamId);
 
         match /comments/{commentId} {
           allow get: if isSignedIn() && isValidId(teamId) && isValidId(claimId) && isValidId(commentId) && isTeamMember(teamId);
@@ -512,7 +529,7 @@ service cloud.firestore {
             && isValidId(teamId)
             && isValidId(claimId)
             && isValidId(commentId)
-            && isTeamMember(teamId)
+            && isTeamEditor(teamId)
             && exists(/databases/$(database)/documents/teams/$(teamId)/claims/$(claimId))
             && isValidClaimCommentItem(incoming())
             && incoming().authorUid == request.auth.uid;
@@ -521,64 +538,64 @@ service cloud.firestore {
             && isValidId(teamId)
             && isValidId(claimId)
             && isValidId(commentId)
-            && isTeamMember(teamId)
+            && isTeamEditor(teamId)
             && (existing().authorUid == request.auth.uid || isTeamOwner(teamId));
         }
       }
 
-      // 7. Shared Team HIS Code Mappings (Shared Team Permissions + Last Editor Audit)
+      // 7. Shared Team HIS Code Mappings (Editor/Owner write, Viewer read-only)
       match /mappings/{mappingId} {
         allow get: if isSignedIn() && isValidId(teamId) && isValidId(mappingId) && isTeamMember(teamId);
         allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
         allow create: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(mappingId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidHisCodeMapping(incoming())
           && incoming().updatedByUid == request.auth.uid
           && incoming().createdAt == request.time;
         allow update: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(mappingId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidHisCodeMapping(incoming())
           && incoming().updatedByUid == request.auth.uid
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'hisCode', 'codeType', 'hisName', 'standardCode', 'updatedByUid', 'updatedByName', 'updatedAt'
           ]);
-        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(mappingId) && isTeamMember(teamId);
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(mappingId) && isTeamEditor(teamId);
       }
 
-      // 8. Shared Team REP Reconciliation Rounds (Shared Team Permissions + Audit)
+      // 8. Shared Team REP Reconciliation Rounds (Editor/Owner write, Viewer read-only)
       match /repRounds/{roundId} {
         allow get: if isSignedIn() && isValidId(teamId) && isValidId(roundId) && isTeamMember(teamId);
         allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
         allow create: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(roundId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidRepRoundSummary(incoming())
           && incoming().savedByUid == request.auth.uid
           && incoming().createdAt == request.time;
         allow update: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(roundId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidRepRoundSummary(incoming())
           && incoming().savedByUid == request.auth.uid
           && incoming().createdAt == existing().createdAt;
-        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(roundId) && isTeamMember(teamId);
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(roundId) && isTeamEditor(teamId);
       }
 
-      // 9. Shared Team PP Recall & Follow-up Tracker
+      // 9. Shared Team PP Recall & Follow-up Tracker (Editor/Owner write, Viewer read-only)
       match /recalls/{recallId} {
         allow get: if isSignedIn() && isValidId(teamId) && isValidId(recallId) && isTeamMember(teamId);
         allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
         allow create: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(recallId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidPpRecallItem(incoming())
           && incoming().createdByUid == request.auth.uid
           && incoming().updatedByUid == request.auth.uid
@@ -586,7 +603,7 @@ service cloud.firestore {
         allow update: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(recallId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidPpRecallItem(incoming())
           && incoming().createdByUid == existing().createdByUid
           && incoming().createdAt == existing().createdAt
@@ -596,24 +613,24 @@ service cloud.firestore {
             'dueDate', 'status', 'estimatedBaht', 'note',
             'updatedByUid', 'updatedByName', 'updatedAt'
           ]);
-        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(recallId) && isTeamMember(teamId);
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(recallId) && isTeamEditor(teamId);
       }
 
-      // 10. Shared Team 13Plus API Transaction Audit History
+      // 10. Shared Team 13Plus API Transaction Audit History (Editor/Owner write, Viewer read-only)
       match /apiLogs/{logId} {
         allow get: if isSignedIn() && isValidId(teamId) && isValidId(logId) && isTeamMember(teamId);
         allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
         allow create: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(logId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && isValidApiTransactionLog(incoming())
           && incoming().actorUid == request.auth.uid;
         allow update: if false;
         allow delete: if isVerifiedUser()
           && isValidId(teamId)
           && isValidId(logId)
-          && isTeamMember(teamId)
+          && isTeamEditor(teamId)
           && (existing().actorUid == request.auth.uid || isTeamOwner(teamId));
       }
     }
