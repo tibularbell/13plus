@@ -1,0 +1,634 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPinnedList(arr) {
+      return arr is list && arr.size() <= 8 && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 64));
+    }
+
+    function isValidFacilityProfileId(val) {
+      return val is string && val in ['rpst', 'hospital', 'clinic', 'developer'];
+    }
+
+    // Validation Blueprints
+    function isValidUserSettings(data) {
+      return data.keys().hasAll(['ownerUid', 'facilityProfileId', 'hcode', 'pinnedActivityIds', 'activeTeamId', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'facilityProfileId', 'hcode', 'pinnedActivityIds', 'activeTeamId', 'updatedAt'])
+        && data.ownerUid is string && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidFacilityProfileId(data.facilityProfileId)
+        && data.hcode is string && data.hcode.size() <= 9 && data.hcode.matches('^[0-9]{0,9}$')
+        && isValidPinnedList(data.pinnedActivityIds)
+        && data.activeTeamId is string && data.activeTeamId.size() <= 64 && data.activeTeamId.matches('^[a-zA-Z0-9_\\-]{0,64}$')
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['ownerUid', 'displayName', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'displayName', 'email', 'updatedAt'])
+        && data.ownerUid is string && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.email is string && data.email.size() <= 160
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidTeamWorkspace(data) {
+      return data.keys().hasAll(['name', 'hcode', 'inviteCode', 'facilityProfileId', 'ownerUid', 'pinnedActivityIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'hcode', 'inviteCode', 'facilityProfileId', 'ownerUid', 'pinnedActivityIds', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.hcode is string && data.hcode.size() >= 5 && data.hcode.size() <= 9 && data.hcode.matches('^[0-9]{5,9}$')
+        && data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 24 && data.inviteCode.matches('^[A-Z0-9]{6,24}$')
+        && isValidFacilityProfileId(data.facilityProfileId)
+        && data.ownerUid is string && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidPinnedList(data.pinnedActivityIds)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll(['memberUid', 'role', 'displayName', 'inviteCodeUsed', 'joinedAt'])
+        && data.keys().hasOnly(['memberUid', 'role', 'displayName', 'inviteCodeUsed', 'joinedAt'])
+        && data.memberUid is string && data.memberUid.size() <= 128 && data.memberUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.role is string && data.role in ['owner', 'member']
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.inviteCodeUsed is string && data.inviteCodeUsed.size() >= 6 && data.inviteCodeUsed.size() <= 24 && data.inviteCodeUsed.matches('^[A-Z0-9]{6,24}$')
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidClaimAuditItem(data) {
+      return data.keys().hasAll([
+          'seq', 'cidMasked', 'dateServ', 'activityCode', 'diagCode', 'status',
+          'errorCount', 'warningCount', 'estimatedBaht', 'summary', 'resolutionNote',
+          'payloadPreview', 'createdByUid', 'createdByName', 'resolvedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'seq', 'cidMasked', 'dateServ', 'activityCode', 'diagCode', 'status',
+          'errorCount', 'warningCount', 'estimatedBaht', 'summary', 'resolutionNote',
+          'payloadPreview', 'createdByUid', 'createdByName', 'resolvedByName',
+          'updatedByUid', 'lastActionNote', 'createdAt', 'updatedAt'
+        ])
+        && data.seq is string && data.seq.size() >= 1 && data.seq.size() <= 64
+        && data.cidMasked is string && data.cidMasked.size() <= 20
+        && data.dateServ is string && data.dateServ.size() <= 20
+        && data.activityCode is string && data.activityCode.size() <= 24
+        && data.diagCode is string && data.diagCode.size() <= 16
+        && data.status is string && data.status in ['pending_fix', 'ready_to_send', 'submitted_uat', 'resolved']
+        && data.errorCount is number && data.errorCount >= 0
+        && data.warningCount is number && data.warningCount >= 0
+        && data.estimatedBaht is number && data.estimatedBaht >= 0
+        && data.summary is string && data.summary.size() <= 500
+        && data.resolutionNote is string && data.resolutionNote.size() <= 500
+        && data.payloadPreview is string && data.payloadPreview.size() <= 8000
+        && data.createdByUid is string && data.createdByUid.size() <= 128 && data.createdByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdByName is string && data.createdByName.size() <= 100
+        && data.resolvedByName is string && data.resolvedByName.size() <= 100
+        && (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128 && data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('lastActionNote' in data) || (data.lastActionNote is string && data.lastActionNote.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidHisCodeMapping(data) {
+      return data.keys().hasAll([
+          'hisCode', 'codeType', 'hisName', 'standardCode', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hisCode', 'codeType', 'hisName', 'standardCode', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.hisCode is string && data.hisCode.size() >= 1 && data.hisCode.size() <= 40
+        && data.codeType is string && data.codeType in ['lab', 'drug', 'pp']
+        && data.hisName is string && data.hisName.size() <= 150
+        && data.standardCode is string && data.standardCode.size() >= 1 && data.standardCode.size() <= 24
+        && data.updatedByUid is string && data.updatedByUid.size() <= 128 && data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedByName is string && data.updatedByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidRepRoundSummary(data) {
+      return data.keys().hasAll([
+          'repNo', 'monthKey', 'sourceName', 'totalCount', 'paidCount', 'partialCount',
+          'rejectCount', 'totalClaimAmt', 'totalPaidAmt', 'totalDeniedAmt', 'topRejectCodes',
+          'savedByUid', 'savedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'repNo', 'monthKey', 'sourceName', 'totalCount', 'paidCount', 'partialCount',
+          'rejectCount', 'totalClaimAmt', 'totalPaidAmt', 'totalDeniedAmt', 'topRejectCodes',
+          'savedByUid', 'savedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.repNo is string && data.repNo.size() >= 1 && data.repNo.size() <= 40
+        && data.monthKey is string && data.monthKey.size() == 7 && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.sourceName is string && data.sourceName.size() <= 150
+        && data.totalCount is number && data.totalCount >= 0
+        && data.paidCount is number && data.paidCount >= 0
+        && data.partialCount is number && data.partialCount >= 0
+        && data.rejectCount is number && data.rejectCount >= 0
+        && data.totalClaimAmt is number && data.totalClaimAmt >= 0
+        && data.totalPaidAmt is number && data.totalPaidAmt >= 0
+        && data.totalDeniedAmt is number && data.totalDeniedAmt >= 0
+        && data.topRejectCodes is string && data.topRejectCodes.size() <= 200
+        && data.savedByUid is string && data.savedByUid.size() <= 128 && data.savedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.savedByName is string && data.savedByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPpRecallItem(data) {
+      return data.keys().hasAll([
+          'patientLabel', 'cidMasked', 'phoneHint', 'category', 'activityCode',
+          'dueDate', 'status', 'estimatedBaht', 'note',
+          'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'patientLabel', 'cidMasked', 'phoneHint', 'category', 'activityCode',
+          'dueDate', 'status', 'estimatedBaht', 'note',
+          'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.patientLabel is string && data.patientLabel.size() >= 1 && data.patientLabel.size() <= 100
+        && data.cidMasked is string && data.cidMasked.size() <= 20
+        && data.phoneHint is string && data.phoneHint.size() <= 60
+        && data.category is string && data.category in ['anc', 'child', 'cancer', 'ncd', 'fp', 'tb']
+        && data.activityCode is string && data.activityCode.size() >= 1 && data.activityCode.size() <= 24
+        && data.dueDate is string && data.dueDate.size() == 10 && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.status is string && data.status in ['upcoming', 'overdue', 'contacted', 'completed']
+        && data.estimatedBaht is number && data.estimatedBaht >= 0
+        && data.note is string && data.note.size() <= 300
+        && data.createdByUid is string && data.createdByUid.size() <= 128 && data.createdByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdByName is string && data.createdByName.size() <= 100
+        && data.updatedByUid is string && data.updatedByUid.size() <= 128 && data.updatedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.updatedByName is string && data.updatedByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidClaimCommentItem(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'kind', 'text', 'createdAt'])
+        && data.keys().hasOnly(['authorUid', 'authorName', 'kind', 'text', 'createdAt'])
+        && data.authorUid is string && data.authorUid.size() <= 128 && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.kind is string && data.kind in ['comment', 'status_change']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidApiTransactionLog(data) {
+      return data.keys().hasAll([
+          'mode', 'env', 'endpoint', 'hcode', 'seq', 'httpStatus',
+          'latencyMs', 'statusLabel', 'summary', 'actorUid', 'actorName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'mode', 'env', 'endpoint', 'hcode', 'seq', 'httpStatus',
+          'latencyMs', 'statusLabel', 'summary', 'actorUid', 'actorName', 'createdAt'
+        ])
+        && data.mode is string && data.mode in ['dry-run', 'proxy']
+        && data.env is string && data.env in ['uat', 'prod']
+        && data.endpoint is string && data.endpoint.size() >= 1 && data.endpoint.size() <= 180
+        && data.hcode is string && data.hcode.size() <= 9 && data.hcode.matches('^[0-9]{0,9}$')
+        && data.seq is string && data.seq.size() <= 64
+        && data.httpStatus is number && data.httpStatus >= 0 && data.httpStatus <= 999
+        && data.latencyMs is number && data.latencyMs >= 0
+        && data.statusLabel is string && data.statusLabel.size() >= 1 && data.statusLabel.size() <= 40
+        && data.summary is string && data.summary.size() <= 400
+        && data.actorUid is string && data.actorUid.size() <= 128 && data.actorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidSharedSnapshot(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'ownerName', 'facilityLabel', 'hcode', 'selectedMonthLabel',
+          'monthlyGoalBaht', 'totalClaimAmt', 'totalPaidAmt', 'totalDeniedAmt',
+          'payRatePct', 'rejectRatePct', 'pendingRejectCount', 'overdueRecallCount',
+          'recoverableRecallBaht', 'opportunityPotentialBaht', 'summaryJson', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'ownerName', 'facilityLabel', 'hcode', 'selectedMonthLabel',
+          'monthlyGoalBaht', 'totalClaimAmt', 'totalPaidAmt', 'totalDeniedAmt',
+          'payRatePct', 'rejectRatePct', 'pendingRejectCount', 'overdueRecallCount',
+          'recoverableRecallBaht', 'opportunityPotentialBaht', 'summaryJson', 'createdAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() <= 128 && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && data.facilityLabel is string && data.facilityLabel.size() >= 1 && data.facilityLabel.size() <= 120
+        && data.hcode is string && data.hcode.size() <= 9 && data.hcode.matches('^[0-9]{0,9}$')
+        && data.selectedMonthLabel is string && data.selectedMonthLabel.size() >= 1 && data.selectedMonthLabel.size() <= 60
+        && data.monthlyGoalBaht is number && data.monthlyGoalBaht >= 0
+        && data.totalClaimAmt is number && data.totalClaimAmt >= 0
+        && data.totalPaidAmt is number && data.totalPaidAmt >= 0
+        && data.totalDeniedAmt is number && data.totalDeniedAmt >= 0
+        && data.payRatePct is number && data.payRatePct >= 0
+        && data.rejectRatePct is number && data.rejectRatePct >= 0
+        && data.pendingRejectCount is number && data.pendingRejectCount >= 0
+        && data.overdueRecallCount is number && data.overdueRecallCount >= 0
+        && data.recoverableRecallBaht is number && data.recoverableRecallBaht >= 0
+        && data.opportunityPotentialBaht is number && data.opportunityPotentialBaht >= 0
+        && data.summaryJson is string && data.summaryJson.size() <= 6000
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isTeamMember(teamId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+    }
+
+    function isTeamOwner(teamId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    // 1. User Settings (Owner-Only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserSettings(incoming())
+        && incoming().ownerUid == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserSettings(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['facilityProfileId', 'hcode', 'pinnedActivityIds', 'activeTeamId', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // 2. Isolated User PII Profile (Owner-Only)
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'profile' && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && docId == 'profile'
+          && isOwner(userId)
+          && isValidUserPrivateProfile(incoming())
+          && incoming().ownerUid == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && docId == 'profile'
+          && isOwner(userId)
+          && isValidUserPrivateProfile(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && docId == 'profile' && isOwner(userId);
+      }
+
+      // 3. Personal Claim Audit & Reject Tracking History (Owner-Only)
+      match /claims/{claimId} {
+        allow get: if isValidId(userId) && isValidId(claimId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(claimId)
+          && isOwner(userId)
+          && isValidClaimAuditItem(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(claimId)
+          && isOwner(userId)
+          && isValidClaimAuditItem(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'resolutionNote', 'resolvedByName', 'updatedByUid', 'lastActionNote',
+            'errorCount', 'warningCount', 'summary', 'payloadPreview', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(claimId) && isOwner(userId);
+
+        match /comments/{commentId} {
+          allow get: if isValidId(userId) && isValidId(claimId) && isValidId(commentId) && isOwner(userId);
+          allow list: if isValidId(userId) && isValidId(claimId) && isOwner(userId);
+          allow create: if isVerifiedUser()
+            && isValidId(userId)
+            && isValidId(claimId)
+            && isValidId(commentId)
+            && isOwner(userId)
+            && exists(/databases/$(database)/documents/users/$(userId)/claims/$(claimId))
+            && isValidClaimCommentItem(incoming())
+            && incoming().authorUid == request.auth.uid;
+          allow update: if false;
+          allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(claimId) && isValidId(commentId) && isOwner(userId);
+        }
+      }
+
+      // 3.5 Personal HIS Code Mappings (Owner-Only)
+      match /mappings/{mappingId} {
+        allow get: if isValidId(userId) && isValidId(mappingId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(mappingId)
+          && isOwner(userId)
+          && isValidHisCodeMapping(incoming())
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(mappingId)
+          && isOwner(userId)
+          && isValidHisCodeMapping(incoming())
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'hisCode', 'codeType', 'hisName', 'standardCode', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(mappingId) && isOwner(userId);
+      }
+
+      // 3.6 Personal REP Reconciliation Rounds (Owner-Only)
+      match /repRounds/{roundId} {
+        allow get: if isValidId(userId) && isValidId(roundId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(roundId)
+          && isOwner(userId)
+          && isValidRepRoundSummary(incoming())
+          && incoming().savedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(roundId)
+          && isOwner(userId)
+          && isValidRepRoundSummary(incoming())
+          && incoming().savedByUid == request.auth.uid
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(roundId) && isOwner(userId);
+      }
+
+      // 3.7 Personal PP Recall & Follow-up Tracker (Owner-Only)
+      match /recalls/{recallId} {
+        allow get: if isValidId(userId) && isValidId(recallId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(recallId)
+          && isOwner(userId)
+          && isValidPpRecallItem(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(recallId)
+          && isOwner(userId)
+          && isValidPpRecallItem(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'patientLabel', 'cidMasked', 'phoneHint', 'category', 'activityCode',
+            'dueDate', 'status', 'estimatedBaht', 'note',
+            'updatedByUid', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(recallId) && isOwner(userId);
+      }
+
+      // 3.8 Personal 13Plus API Transaction Audit History (Owner-Only)
+      match /apiLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(logId)
+          && isOwner(userId)
+          && isValidApiTransactionLog(incoming())
+          && incoming().actorUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(logId) && isOwner(userId);
+      }
+    }
+
+    // 4. Shared Facility Team Workspaces
+    match /teams/{teamId} {
+      allow get: if isSignedIn() && isValidId(teamId) && (existing().ownerUid == request.auth.uid || isTeamMember(teamId));
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(teamId)
+        && isValidTeamWorkspace(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidId(teamId)
+        && isValidTeamWorkspace(incoming())
+        && isTeamMember(teamId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isTeamOwner(teamId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'hcode', 'inviteCode', 'facilityProfileId', 'pinnedActivityIds', 'updatedAt']))
+          || incoming().diff(existing()).affectedKeys().hasOnly(['facilityProfileId', 'pinnedActivityIds', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(teamId) && isTeamOwner(teamId);
+
+      // 5. Team Members Subcollection (Master Gate + Invite Code Verification)
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(memberUid) && (memberUid == request.auth.uid || isTeamMember(teamId));
+        allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidTeamMember(incoming())
+          && incoming().memberUid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && (
+            (incoming().role == 'owner'
+              && getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == request.auth.uid
+              && incoming().inviteCodeUsed == getAfter(/databases/$(database)/documents/teams/$(teamId)).data.inviteCode)
+            || (incoming().role == 'member'
+              && exists(/databases/$(database)/documents/teams/$(teamId))
+              && incoming().inviteCodeUsed == get(/databases/$(database)/documents/teams/$(teamId)).data.inviteCode)
+          );
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(memberUid) && (memberUid == request.auth.uid || isTeamOwner(teamId));
+      }
+
+      // 6. Shared Team Claim Audit & Reject Tracking History (Shared Team Permissions + Last Editor Audit)
+      match /claims/{claimId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(claimId) && isTeamMember(teamId);
+        allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(claimId)
+          && isTeamMember(teamId)
+          && isValidClaimAuditItem(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(claimId)
+          && isTeamMember(teamId)
+          && isValidClaimAuditItem(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && (!('updatedByUid' in incoming()) || incoming().updatedByUid == request.auth.uid)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'resolutionNote', 'resolvedByName', 'updatedByUid', 'lastActionNote',
+            'errorCount', 'warningCount', 'summary', 'payloadPreview', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(claimId)
+          && isTeamMember(teamId);
+
+        match /comments/{commentId} {
+          allow get: if isSignedIn() && isValidId(teamId) && isValidId(claimId) && isValidId(commentId) && isTeamMember(teamId);
+          allow list: if isSignedIn() && isValidId(teamId) && isValidId(claimId) && isTeamMember(teamId);
+          allow create: if isVerifiedUser()
+            && isValidId(teamId)
+            && isValidId(claimId)
+            && isValidId(commentId)
+            && isTeamMember(teamId)
+            && exists(/databases/$(database)/documents/teams/$(teamId)/claims/$(claimId))
+            && isValidClaimCommentItem(incoming())
+            && incoming().authorUid == request.auth.uid;
+          allow update: if false;
+          allow delete: if isVerifiedUser()
+            && isValidId(teamId)
+            && isValidId(claimId)
+            && isValidId(commentId)
+            && isTeamMember(teamId)
+            && (existing().authorUid == request.auth.uid || isTeamOwner(teamId));
+        }
+      }
+
+      // 7. Shared Team HIS Code Mappings (Shared Team Permissions + Last Editor Audit)
+      match /mappings/{mappingId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(mappingId) && isTeamMember(teamId);
+        allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(mappingId)
+          && isTeamMember(teamId)
+          && isValidHisCodeMapping(incoming())
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(mappingId)
+          && isTeamMember(teamId)
+          && isValidHisCodeMapping(incoming())
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'hisCode', 'codeType', 'hisName', 'standardCode', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(mappingId) && isTeamMember(teamId);
+      }
+
+      // 8. Shared Team REP Reconciliation Rounds (Shared Team Permissions + Audit)
+      match /repRounds/{roundId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(roundId) && isTeamMember(teamId);
+        allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(roundId)
+          && isTeamMember(teamId)
+          && isValidRepRoundSummary(incoming())
+          && incoming().savedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(roundId)
+          && isTeamMember(teamId)
+          && isValidRepRoundSummary(incoming())
+          && incoming().savedByUid == request.auth.uid
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(roundId) && isTeamMember(teamId);
+      }
+
+      // 9. Shared Team PP Recall & Follow-up Tracker
+      match /recalls/{recallId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(recallId) && isTeamMember(teamId);
+        allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(recallId)
+          && isTeamMember(teamId)
+          && isValidPpRecallItem(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(recallId)
+          && isTeamMember(teamId)
+          && isValidPpRecallItem(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'patientLabel', 'cidMasked', 'phoneHint', 'category', 'activityCode',
+            'dueDate', 'status', 'estimatedBaht', 'note',
+            'updatedByUid', 'updatedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(teamId) && isValidId(recallId) && isTeamMember(teamId);
+      }
+
+      // 10. Shared Team 13Plus API Transaction Audit History
+      match /apiLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(logId) && isTeamMember(teamId);
+        allow list: if isSignedIn() && isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(logId)
+          && isTeamMember(teamId)
+          && isValidApiTransactionLog(incoming())
+          && incoming().actorUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(logId)
+          && isTeamMember(teamId)
+          && (existing().actorUid == request.auth.uid || isTeamOwner(teamId));
+      }
+    }
+
+    // 5. Read-Only Aggregate Team Snapshots (Unguessable ID Lookup Only, Strictly Zero PII)
+    match /sharedSnapshots/{shareId} {
+      allow get: if isValidId(shareId) && shareId.size() >= 16;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(shareId)
+        && shareId.size() >= 16
+        && isValidSharedSnapshot(incoming())
+        && incoming().ownerUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(shareId) && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

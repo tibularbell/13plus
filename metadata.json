@@ -1,0 +1,6 @@
+{
+  "name": "คู่มือการเบิกกิจกรรม PP อ้างอิง 13Plus",
+  "description": "คู่มืออ้างอิงการเบิกจ่ายกิจกรรมสร้างเสริมสุขภาพและป้องกันโรค (PP) มาตรฐาน 13Plus สปสช. ฉบับ 1.8 พร้อมตัวอย่างการกรอกข้อมูล กรณีศึกษา ระบบค้นหาอัตโนมัติ และแชทบอท AI 24 ชั่วโมง",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

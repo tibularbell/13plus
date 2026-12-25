@@ -1,0 +1,783 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User workspace preferences including facility profile, HCODE, pinned PP activity IDs, and optional active team workspace ID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the settings owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "facilityProfileId": {
+          "type": "string",
+          "description": "Selected healthcare facility type.",
+          "enum": ["rpst", "hospital", "clinic", "developer"]
+        },
+        "hcode": {
+          "type": "string",
+          "description": "5 to 9 digit NHSO hospital/facility code.",
+          "maxLength": 9,
+          "pattern": "^[0-9]{0,9}$"
+        },
+        "pinnedActivityIds": {
+          "type": "array",
+          "description": "Up to 8 pinned PP activity identifiers."
+        },
+        "activeTeamId": {
+          "type": "string",
+          "description": "Active shared team workspace ID or empty string.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]{0,64}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["ownerUid", "facilityProfileId", "hcode", "pinnedActivityIds", "activeTeamId", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Strictly owner-isolated PII profile for signed-in staff.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Staff display name.",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email.",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile sync."
+        }
+      },
+      "required": ["ownerUid", "displayName", "email", "updatedAt"]
+    },
+    "TeamWorkspace": {
+      "title": "TeamWorkspace",
+      "description": "Shared healthcare facility team workspace for syncing facility settings and claim reject tracking.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Facility or team name.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "hcode": {
+          "type": "string",
+          "description": "5 to 9 digit facility HCODE.",
+          "minLength": 5,
+          "maxLength": 9,
+          "pattern": "^[0-9]{5,9}$"
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "Secret join code required to authorize new team members.",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]{6,24}$"
+        },
+        "facilityProfileId": {
+          "type": "string",
+          "description": "Facility profile type.",
+          "enum": ["rpst", "hospital", "clinic", "developer"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the team creator/owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pinnedActivityIds": {
+          "type": "array",
+          "description": "Shared pinned PP activities (max 8)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when team was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["name", "hcode", "inviteCode", "facilityProfileId", "ownerUid", "pinnedActivityIds", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Membership record authorizing a user inside a shared facility team.",
+      "type": "object",
+      "properties": {
+        "memberUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the team member.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Role within the facility team.",
+          "enum": ["owner", "member"]
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Member display name (no email PII stored in shared team).",
+          "maxLength": 100
+        },
+        "inviteCodeUsed": {
+          "type": "string",
+          "description": "Invite code provided when joining the team.",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]{6,24}$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when member joined."
+        }
+      },
+      "required": ["memberUid", "role", "displayName", "inviteCodeUsed", "joinedAt"]
+    },
+    "ClaimAuditItem": {
+      "title": "ClaimAuditItem",
+      "description": "Tracked 13Plus claim validation audit record and reject follow-up ticket.",
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "string",
+          "description": "Visit SEQ identifier.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "cidMasked": {
+          "type": "string",
+          "description": "Masked 13-digit citizen ID for privacy-safe team tracking.",
+          "maxLength": 20
+        },
+        "dateServ": {
+          "type": "string",
+          "description": "Service date string from payload.",
+          "maxLength": 20
+        },
+        "activityCode": {
+          "type": "string",
+          "description": "Primary PP item code or label.",
+          "maxLength": 24
+        },
+        "diagCode": {
+          "type": "string",
+          "description": "Primary ICD-10 code.",
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "description": "Follow-up workflow status.",
+          "enum": ["pending_fix", "ready_to_send", "submitted_uat", "resolved"]
+        },
+        "errorCount": {
+          "type": "number",
+          "description": "Number of blocking validation errors."
+        },
+        "warningCount": {
+          "type": "number",
+          "description": "Number of validation warnings."
+        },
+        "estimatedBaht": {
+          "type": "number",
+          "description": "Estimated claim reimbursement amount in THB."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Summary of detected errors or validation status.",
+          "maxLength": 500
+        },
+        "resolutionNote": {
+          "type": "string",
+          "description": "Staff follow-up note describing how the reject was resolved.",
+          "maxLength": 500
+        },
+        "payloadPreview": {
+          "type": "string",
+          "description": "Optional truncated JSON snippet for reloading into the validator.",
+          "maxLength": 8000
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "UID of the creator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "description": "Display name of the creator.",
+          "maxLength": 100
+        },
+        "resolvedByName": {
+          "type": "string",
+          "description": "Display name of the staff member who updated/resolved the item.",
+          "maxLength": 100
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of the staff member who last modified the item.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastActionNote": {
+          "type": "string",
+          "description": "Short audit-log summary of the latest change and editor.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "seq",
+        "cidMasked",
+        "dateServ",
+        "activityCode",
+        "diagCode",
+        "status",
+        "errorCount",
+        "warningCount",
+        "estimatedBaht",
+        "summary",
+        "resolutionNote",
+        "payloadPreview",
+        "createdByUid",
+        "createdByName",
+        "resolvedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HisCodeMappingItem": {
+      "title": "HisCodeMappingItem",
+      "description": "Team or user custom mapping from internal HIS lab/drug/service codes to standard TMLT/TMT/NHSO PP codes.",
+      "type": "object",
+      "properties": {
+        "hisCode": {
+          "type": "string",
+          "description": "Internal code used inside the hospital HIS.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "codeType": {
+          "type": "string",
+          "description": "Mapping category.",
+          "enum": ["lab", "drug", "pp"]
+        },
+        "hisName": {
+          "type": "string",
+          "description": "Human-readable name inside the local HIS.",
+          "maxLength": 150
+        },
+        "standardCode": {
+          "type": "string",
+          "description": "Mapped TMLT, TMT, or NHSO PP code.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "UID of the last editor.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "description": "Display name of the last editor.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "hisCode",
+        "codeType",
+        "hisName",
+        "standardCode",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RepRoundSummaryItem": {
+      "title": "RepRoundSummaryItem",
+      "description": "Saved NHSO REP reconciliation summary round for month-over-month revenue and reject-rate analytics.",
+      "type": "object",
+      "properties": {
+        "repNo": {
+          "type": "string",
+          "description": "REP batch or statement number.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Gregorian service month YYYY-MM for monthly aggregation.",
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "sourceName": {
+          "type": "string",
+          "description": "Imported REP filename or label.",
+          "maxLength": 150
+        },
+        "totalCount": {
+          "type": "number",
+          "description": "Total claims in this REP statement."
+        },
+        "paidCount": {
+          "type": "number",
+          "description": "Claims approved in full."
+        },
+        "partialCount": {
+          "type": "number",
+          "description": "Claims approved partially."
+        },
+        "rejectCount": {
+          "type": "number",
+          "description": "Claims fully rejected."
+        },
+        "totalClaimAmt": {
+          "type": "number",
+          "description": "Total claimed THB."
+        },
+        "totalPaidAmt": {
+          "type": "number",
+          "description": "Total approved paid THB."
+        },
+        "totalDeniedAmt": {
+          "type": "number",
+          "description": "Total denied or deducted THB."
+        },
+        "topRejectCodes": {
+          "type": "string",
+          "description": "Summary of top error codes in this REP round.",
+          "maxLength": 200
+        },
+        "savedByUid": {
+          "type": "string",
+          "description": "UID of the staff member who saved this REP round.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "savedByName": {
+          "type": "string",
+          "description": "Display name of the staff member who saved this REP round.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "repNo",
+        "monthKey",
+        "sourceName",
+        "totalCount",
+        "paidCount",
+        "partialCount",
+        "rejectCount",
+        "totalClaimAmt",
+        "totalPaidAmt",
+        "totalDeniedAmt",
+        "topRejectCodes",
+        "savedByUid",
+        "savedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PpRecallItem": {
+      "title": "PpRecallItem",
+      "description": "Privacy-safe PP target recall and follow-up appointment tracker record.",
+      "type": "object",
+      "properties": {
+        "patientLabel": {
+          "type": "string",
+          "description": "Anonymized patient name or HN label.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "cidMasked": {
+          "type": "string",
+          "description": "Masked 13-digit citizen ID.",
+          "maxLength": 20
+        },
+        "phoneHint": {
+          "type": "string",
+          "description": "Village or masked contact hint for outreach.",
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "description": "PP outreach clinical category.",
+          "enum": ["anc", "child", "cancer", "ncd", "fp", "tb"]
+        },
+        "activityCode": {
+          "type": "string",
+          "description": "NHSO PP activity code due.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "Target recall date YYYY-MM-DD.",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Outreach tracking status.",
+          "enum": ["upcoming", "overdue", "contacted", "completed"]
+        },
+        "estimatedBaht": {
+          "type": "number",
+          "description": "Estimated reimbursable fee schedule in THB."
+        },
+        "note": {
+          "type": "string",
+          "description": "Short clinical follow-up note.",
+          "maxLength": 300
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "Creator Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "description": "Creator display name.",
+          "maxLength": 100
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Last editor Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "description": "Last editor display name.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "patientLabel",
+        "cidMasked",
+        "phoneHint",
+        "category",
+        "activityCode",
+        "dueDate",
+        "status",
+        "estimatedBaht",
+        "note",
+        "createdByUid",
+        "createdByName",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClaimCommentItem": {
+      "title": "ClaimCommentItem",
+      "description": "Immutable team comment or automatic status audit log entry on a ClaimAuditItem.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "description": "Author Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Author display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "kind": {
+          "type": "string",
+          "description": "Entry type.",
+          "enum": ["comment", "status_change"]
+        },
+        "text": {
+          "type": "string",
+          "description": "Comment body or status change audit message.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when posted."
+        }
+      },
+      "required": ["authorUid", "authorName", "kind", "text", "createdAt"]
+    },
+    "ApiTransactionLogItem": {
+      "title": "ApiTransactionLogItem",
+      "description": "Audit log entry for 13Plus API dry-run and live gateway proxy requests (no bearer tokens stored).",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["dry-run", "proxy"]
+        },
+        "env": {
+          "type": "string",
+          "enum": ["uat", "prod"]
+        },
+        "endpoint": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "hcode": {
+          "type": "string",
+          "maxLength": 9,
+          "pattern": "^[0-9]{0,9}$"
+        },
+        "seq": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "httpStatus": {
+          "type": "number"
+        },
+        "latencyMs": {
+          "type": "number"
+        },
+        "statusLabel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "mode",
+        "env",
+        "endpoint",
+        "hcode",
+        "seq",
+        "httpStatus",
+        "latencyMs",
+        "statusLabel",
+        "summary",
+        "actorUid",
+        "actorName",
+        "createdAt"
+      ]
+    },
+    "SharedTeamSnapshot": {
+      "title": "SharedTeamSnapshot",
+      "description": "Sanitized aggregate-only read-only executive snapshot shared via unguessable link (strictly zero PII).",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "facilityLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "hcode": {
+          "type": "string",
+          "maxLength": 9,
+          "pattern": "^[0-9]{0,9}$"
+        },
+        "selectedMonthLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "monthlyGoalBaht": { "type": "number" },
+        "totalClaimAmt": { "type": "number" },
+        "totalPaidAmt": { "type": "number" },
+        "totalDeniedAmt": { "type": "number" },
+        "payRatePct": { "type": "number" },
+        "rejectRatePct": { "type": "number" },
+        "pendingRejectCount": { "type": "number" },
+        "overdueRecallCount": { "type": "number" },
+        "recoverableRecallBaht": { "type": "number" },
+        "opportunityPotentialBaht": { "type": "number" },
+        "summaryJson": {
+          "type": "string",
+          "maxLength": 6000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "facilityLabel",
+        "hcode",
+        "selectedMonthLabel",
+        "monthlyGoalBaht",
+        "totalClaimAmt",
+        "totalPaidAmt",
+        "totalDeniedAmt",
+        "payRatePct",
+        "rejectRatePct",
+        "pendingRejectCount",
+        "overdueRecallCount",
+        "recoverableRecallBaht",
+        "opportunityPotentialBaht",
+        "summaryJson",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-only workspace settings synced across devices."
+    },
+    "/users/{userId}/private/profile": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only isolated PII profile document."
+    },
+    "/users/{userId}/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/ClaimAuditItem" },
+      "description": "Personal claim audit and reject tracking history for a signed-in user."
+    },
+    "/users/{userId}/claims/{claimId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ClaimCommentItem" },
+      "description": "Comments and audit trail entries for a personal claim ticket."
+    },
+    "/users/{userId}/mappings/{mappingId}": {
+      "schema": { "$ref": "#/entities/HisCodeMappingItem" },
+      "description": "Personal HIS to TMLT/TMT code mappings."
+    },
+    "/users/{userId}/repRounds/{roundId}": {
+      "schema": { "$ref": "#/entities/RepRoundSummaryItem" },
+      "description": "Personal saved NHSO REP reconciliation rounds for monthly analytics."
+    },
+    "/users/{userId}/recalls/{recallId}": {
+      "schema": { "$ref": "#/entities/PpRecallItem" },
+      "description": "Personal PP recall and follow-up appointment tracker."
+    },
+    "/users/{userId}/apiLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ApiTransactionLogItem" },
+      "description": "Personal 13Plus API transaction audit history."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/TeamWorkspace" },
+      "description": "Shared healthcare facility team workspace configuration."
+    },
+    "/teams/{teamId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Authorized members belonging to a shared facility team workspace."
+    },
+    "/teams/{teamId}/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/ClaimAuditItem" },
+      "description": "Shared team claim audit history and reject resolution tickets."
+    },
+    "/teams/{teamId}/claims/{claimId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ClaimCommentItem" },
+      "description": "Shared team discussion comments and status change audit log on a claim ticket."
+    },
+    "/teams/{teamId}/mappings/{mappingId}": {
+      "schema": { "$ref": "#/entities/HisCodeMappingItem" },
+      "description": "Shared team HIS to TMLT/TMT code mappings."
+    },
+    "/teams/{teamId}/repRounds/{roundId}": {
+      "schema": { "$ref": "#/entities/RepRoundSummaryItem" },
+      "description": "Shared team saved NHSO REP reconciliation rounds for monthly analytics."
+    },
+    "/teams/{teamId}/recalls/{recallId}": {
+      "schema": { "$ref": "#/entities/PpRecallItem" },
+      "description": "Shared team PP recall and outreach follow-up queue."
+    },
+    "/teams/{teamId}/apiLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ApiTransactionLogItem" },
+      "description": "Shared team 13Plus API transaction audit history."
+    },
+    "/sharedSnapshots/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedTeamSnapshot" },
+      "description": "Read-only aggregate summary snapshots shared with team members or executives."
+    }
+  }
+}
