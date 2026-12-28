@@ -8,6 +8,7 @@ import {
   Download,
   FileCode2,
   HardDrive,
+  MessageCircle,
   PhoneCall,
   Plus,
   RotateCcw,
@@ -24,10 +25,12 @@ import {
 } from '../services/workspaceSync';
 import { downloadCsv } from '../utils/exportHelpers';
 import RecallCsvImportModal from './RecallCsvImportModal';
+import RecallOutreachPackModal from './RecallOutreachPackModal';
 
 interface PpRecallSectionProps {
   recalls: PpRecallRecord[];
   hcode: string;
+  facilityLabel?: string;
   isCloudSynced: boolean;
   syncScopeLabel: string;
   onSaveRecall: (
@@ -212,6 +215,7 @@ function buildRecallVisitJson(item: PpRecallRecord, hcode: string): string {
 export default function PpRecallSection({
   recalls,
   hcode,
+  facilityLabel = 'หน่วยบริการ',
   isCloudSynced,
   syncScopeLabel,
   onSaveRecall,
@@ -224,6 +228,7 @@ export default function PpRecallSection({
   const [catFilter, setCatFilter] = useState<'all' | PpRecallCategory>('all');
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCsvImport, setShowCsvImport] = useState(false);
+  const [showOutreachPack, setShowOutreachPack] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyDemo, setBusyDemo] = useState(false);
@@ -481,6 +486,15 @@ export default function PpRecallSection({
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>นำเข้า CSV จาก HIS</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowOutreachPack(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>ชุดงาน อสม. &amp; LINE</span>
             </button>
 
             <button
@@ -901,6 +915,14 @@ export default function PpRecallSection({
           setActionNotice(`นำเข้ารายชื่อกลุ่มเป้าหมายจาก CSV เรียบร้อยแล้ว ${added} ราย`);
           return added;
         }}
+      />
+
+      <RecallOutreachPackModal
+        open={showOutreachPack}
+        recalls={recalls}
+        facilityLabel={facilityLabel}
+        hcode={hcode}
+        onClose={() => setShowOutreachPack(false)}
       />
     </section>
   );

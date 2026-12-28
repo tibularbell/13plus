@@ -35,6 +35,7 @@ import ExecutiveReportModal, {
   ExecutiveReportData,
   exportExecutiveWorkbook,
 } from './ExecutiveReportModal';
+import HcodeComparisonPanel from './HcodeComparisonPanel';
 import { BatchOpportunitySummary } from './OpportunityScannerPanel';
 
 export const DEMO_REP_ROUNDS: Omit<
@@ -937,6 +938,12 @@ export default function MonthlyDashboardSection({
             </div>
           </div>
         )}
+
+        <HcodeComparisonPanel
+          claims={filteredClaims}
+          currentHcode={hcode || ''}
+          facilityLabel={facilityLabel || 'หน่วยบริการ'}
+        />
 
         {repRounds.length === 0 ? (
           <div className="border border-slate-200 rounded-xl bg-[#F8FAFB] p-8 sm:p-10 text-center space-y-3">

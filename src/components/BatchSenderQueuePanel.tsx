@@ -9,12 +9,15 @@ import {
   Play,
   RotateCcw,
   Send,
+  ShieldCheck,
+  Sparkles,
   Square,
   Upload,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiTransactionLogRecord, maskCid } from '../services/workspaceSync';
+import { DEFAULT_FIX_RULES, repairAndAuditBatchJson } from '../utils/batchStructureRepair';
 import { downloadCsv } from '../utils/exportHelpers';
 import { validate13PlusPayload } from './JsonValidatorSection';
 
@@ -516,6 +519,63 @@ export default function BatchSenderQueuePanel({
             สิทธิ์บัญชีของคุณในทีมนี้เป็น <strong>ผู้ดูรายงานอย่างเดียว (Viewer)</strong> จึงไม่สามารถสั่งส่ง Batch หรือสร้างคิวแก้ Reject ได้
           </div>
         )}
+
+        {/* Pre-Flight Structure Check & 1-Click Auto-Fix Gate */}
+        {(() => {
+          const pf = repairAndAuditBatchJson(batchJsonText, DEFAULT_FIX_RULES, hcode || '11001', []);
+          if (!pf.parsedOk) return null;
+          const hasFixable = pf.changes.length > 0;
+          const hasErrors = pf.errorsBefore > 0;
+          return (
+            <div
+              className={`rounded-lg border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                hasErrors
+                  ? 'bg-amber-50/80 border-amber-300 text-amber-950'
+                  : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {hasErrors ? (
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {hasErrors ? (
+                    <>
+                      <strong>Pre-Flight Check:</strong> พบ Error โครงสร้าง/รูปแบบ{' '}
+                      <strong className="text-red-700">{pf.errorsBefore} จุด</strong> ก่อนส่ง สปสช.
+                      {hasFixable ? ` (ซ่อมอัตโนมัติได้ทันที ${pf.changes.length} จุด → เหลือ ${pf.errorsAfter} จุด)` : ''}
+                    </>
+                  ) : (
+                    <>
+                      <strong>Pre-Flight Check ผ่าน:</strong> โครงสร้างทั้ง {pf.recordCount} ใบพร้อมส่ง API 13Plus
+                    </>
+                  )}
+                </span>
+              </div>
+
+              {hasFixable && !isReadOnlyViewer && onChangeBatchJsonText && (
+                <button
+                  type="button"
+                  disabled={runnerState === 'running'}
+                  onClick={() => {
+                    onChangeBatchJsonText(pf.fixedJsonText);
+                    reloadFromBatchText(pf.fixedJsonText);
+                    setNotice(
+                      `ซ่อมโครงสร้างก่อนส่งอัตโนมัติ ${pf.changes.length} จุดเรียบร้อยแล้ว (Error ลดจาก ${pf.errorsBefore} → ${pf.errorsAfter} จุด)`
+                    );
+                    setTimeout(() => setNotice(null), 3000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#06444E] hover:bg-[#05363E] disabled:opacity-45 text-white cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>ซ่อมโครงสร้างก่อนส่ง ({pf.changes.length} จุด)</span>
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Progress Bar & Transport Controls */}
         <div className="space-y-2.5">

@@ -527,6 +527,27 @@ export default function App() {
     }
   }, []);
 
+  // Support deep-link ?pp=30011 (by nhsoCode or activity id) to jump directly into the PP activity detail
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ppQuery = params.get('pp')?.trim();
+      if (!ppQuery) return;
+      const lower = ppQuery.toLowerCase();
+      const matched = PP_ACTIVITIES.find(
+        (act) => act.nhsoCode === ppQuery || act.id.toLowerCase() === lower
+      );
+      if (!matched) return;
+      setSelectedActivityId(matched.id);
+      setActiveWorkspaceTab((prev) => (prev === 'all' ? 'all' : 'frontline'));
+      setTimeout(() => {
+        document.getElementById('activities')?.scrollIntoView({ behavior: 'smooth' });
+      }, 120);
+    } catch {
+      // ignore URL errors
+    }
+  }, []);
+
   // Verify Firestore connectivity on boot & listen to Firebase Auth
   useEffect(() => {
     void testConnection();
@@ -1593,6 +1614,7 @@ export default function App() {
             <PpRecallSection
               recalls={displayedRecalls}
               hcode={hcode}
+              facilityLabel={activeTeam?.name || currentFacilityProfile.shortLabel}
               isCloudSynced={Boolean(user)}
               syncScopeLabel={syncScopeLabel}
               onSaveRecall={handleSaveRecall}
@@ -1622,6 +1644,9 @@ export default function App() {
               onChangeCustomBundleRules={setCustomBundleRules}
               requestedMode={requestedValidatorMode}
               onConsumeRequestedMode={() => setRequestedValidatorMode(null)}
+              apiLogs={displayedApiLogs}
+              onRecordApiLog={handleRecordApiLog}
+              isReadOnlyViewer={isReadOnlyViewer}
             />
 
             <ClaimTrackerSection

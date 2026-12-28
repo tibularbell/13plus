@@ -6,24 +6,29 @@ import {
   Coins,
   Download,
   FileCheck2,
+  FileDiff,
   FileSpreadsheet,
   FolderSync,
   MessageSquare,
   Printer,
   RotateCcw,
+  Sparkles,
   Wand2,
   XCircle,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { JSON_VALIDATOR_PRESETS, PP_ACTIVITIES } from '../data/ppGuideData';
 import {
+  ApiTransactionLogRecord,
   ClaimAuditRecord,
   CustomBundleRuleRecord,
   HisCodeMappingRecord,
   HisMappingCodeType,
 } from '../services/workspaceSync';
 import { downloadCsv } from '../utils/exportHelpers';
+import BatchAutoFixPanel from './BatchAutoFixPanel';
 import BatchValidatorPanel, { autoFix13PlusObject } from './BatchValidatorPanel';
+import GuidelineChangelogModal from './GuidelineChangelogModal';
 import Legacy43ConverterPanel from './Legacy43ConverterPanel';
 import OpportunityScannerPanel, { scanBatchOpportunities } from './OpportunityScannerPanel';
 import QuickClaimFormPanel from './QuickClaimFormPanel';
@@ -63,6 +68,11 @@ interface JsonValidatorSectionProps {
   onChangeCustomBundleRules: (next: CustomBundleRuleRecord[]) => void;
   requestedMode?: 'single' | 'quickform' | 'legacy43' | 'batch' | 'opportunity' | null;
   onConsumeRequestedMode?: () => void;
+  apiLogs?: ApiTransactionLogRecord[];
+  onRecordApiLog?: (
+    entry: Omit<ApiTransactionLogRecord, 'id' | 'actorUid' | 'actorName' | 'createdAtIso'>
+  ) => Promise<void> | void;
+  isReadOnlyViewer?: boolean;
 }
 
 export function verifyThaiCidMod11(cid: string): boolean {
@@ -837,10 +847,14 @@ export default function JsonValidatorSection({
   onChangeCustomBundleRules,
   requestedMode,
   onConsumeRequestedMode,
+  apiLogs,
+  onRecordApiLog,
+  isReadOnlyViewer,
 }: JsonValidatorSectionProps) {
   const [validatorMode, setValidatorMode] = useState<
-    'single' | 'quickform' | 'legacy43' | 'batch' | 'opportunity'
+    'single' | 'quickform' | 'legacy43' | 'batch' | 'autofix' | 'opportunity'
   >('single');
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
 
   if (requestedMode && requestedMode !== validatorMode) {
@@ -977,6 +991,18 @@ export default function JsonValidatorSection({
               </button>
               <button
                 type="button"
+                onClick={() => setValidatorMode('autofix')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer transition-colors whitespace-nowrap ${
+                  validatorMode === 'autofix'
+                    ? 'bg-[#06444E] text-white shadow-sm font-semibold'
+                    : 'text-[#06444E] hover:bg-white/70'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>ซ่อม Batch อัตโนมัติ</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setValidatorMode('opportunity')}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg cursor-pointer transition-colors whitespace-nowrap ${
                   validatorMode === 'opportunity'
@@ -999,6 +1025,15 @@ export default function JsonValidatorSection({
                 )}
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setChangelogOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              <FileDiff className="w-3.5 h-3.5 text-[#06444E]" aria-hidden="true" />
+              <span>สรุปเปลี่ยนเกณฑ์ 1.6→1.8</span>
+            </button>
 
             {validatorMode === 'single' && (
               <>
@@ -1044,6 +1079,17 @@ export default function JsonValidatorSection({
               count: oppScan.totalMissedCount,
               baht: oppScan.totalPotentialBaht,
             }}
+          />
+        ) : validatorMode === 'autofix' ? (
+          <BatchAutoFixPanel
+            batchJsonText={batchJsonText}
+            onChangeBatchJsonText={onChangeBatchJsonText}
+            hcode={hcode}
+            hisMappings={hisMappings}
+            onOpenChangelog={() => setChangelogOpen(true)}
+            apiLogs={apiLogs}
+            onRecordApiLog={onRecordApiLog}
+            isReadOnlyViewer={isReadOnlyViewer}
           />
         ) : validatorMode === 'opportunity' ? (
           <OpportunityScannerPanel
@@ -1251,6 +1297,12 @@ export default function JsonValidatorSection({
         </div>
         )}
       </div>
+
+      <GuidelineChangelogModal
+        open={changelogOpen}
+        batchJsonText={batchJsonText}
+        onClose={() => setChangelogOpen(false)}
+      />
     </section>
   );
 }
