@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   FileCheck2,
+  Link2,
   ListChecks,
   MessageSquare,
   Pin,
@@ -15,6 +17,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import {
   CSMBS_TMLT_CROSSWALK,
+  MANUAL_META,
   OFFICIAL_CATEGORIES,
   PP_ACTIVITIES,
   TargetGroup,
@@ -45,6 +48,7 @@ export default function ActivitiesCatalog({
   const [groupFilter, setGroupFilter] = useState<TargetGroup>('ทั้งหมด');
   const [viewMode, setViewMode] = useState<'form' | 'json'>('form');
   const [copied, setCopied] = useState(false);
+  const [copiedRef, setCopiedRef] = useState(false);
   const [fieldEdits, setFieldEdits] = useState<Record<string, string>>({});
 
   const categoryCounts = useMemo(() => {
@@ -167,6 +171,20 @@ export default function ActivitiesCatalog({
       await navigator.clipboard.writeText(formattedJson);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted environments
+    }
+  }
+
+  async function handleCopyRefLink() {
+    try {
+      const refUrl = `${window.location.origin}${window.location.pathname}?pp=${encodeURIComponent(
+        activeActivity.nhsoCode
+      )}#activities`;
+      const refText = `${activeActivity.name} (PP ${activeActivity.nhsoCode} · CSMBS ${activeActivity.csmbsCode})\nอ้างอิง: ${MANUAL_META.subtitle}\nEndpoint: ${MANUAL_META.endpoint}\nลิงก์หน้ากิจกรรม: ${refUrl}`;
+      await navigator.clipboard.writeText(refText);
+      setCopiedRef(true);
+      setTimeout(() => setCopiedRef(false), 1800);
     } catch {
       // Ignore clipboard failures in restricted environments
     }
@@ -403,6 +421,57 @@ export default function ActivitiesCatalog({
                   {activeActivity.name}
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">{activeActivity.notes}</p>
+
+                {/* Focused 13Plus Reference Link Block */}
+                <div className="pt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-600">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#06444E]">
+                    <Link2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{MANUAL_META.subtitle}</span>
+                  </span>
+                  <span aria-hidden="true" className="text-slate-300 hidden sm:inline">|</span>
+                  <span className="font-mono text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200 break-all">
+                    {MANUAL_META.endpoint}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    แฟ้ม: <strong className="font-mono text-slate-700">{activeActivity.requiredDatasets.join(', ')}</strong>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto pt-0.5 no-print">
+                    <a
+                      href="https://www.nhso.go.th"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#06444E] hover:underline underline-offset-2"
+                    >
+                      <span>เว็บไซต์ สปสช. (คู่มือ PP/13Plus)</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    </a>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <a
+                      href="#schema"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 hover:text-[#06444E] hover:underline underline-offset-2"
+                    >
+                      <span>ตารางโครงสร้างฟิลด์ 13Plus</span>
+                    </a>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyRefLink()}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#06444E] hover:underline underline-offset-2 cursor-pointer"
+                    >
+                      {copiedRef ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                          <span className="text-emerald-700">คัดลอกลิงก์อ้างอิงแล้ว</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" aria-hidden="true" />
+                          <span>คัดลอกข้อมูลอ้างอิงรหัส {activeActivity.nhsoCode}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
                 <button
